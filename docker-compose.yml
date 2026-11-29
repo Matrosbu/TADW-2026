@@ -73,6 +73,33 @@ services:
     depends_on:
       gateway:
         condition: service_started
+
+  llm:
+    build: ./llm
+    networks: [backend]
+    mem_limit: 2g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 120s
+
+  llm-service:
+    build: ./llm-service
+    environment:
+      LLM_URL: http://llm:8080
+      LLM_CONCURRENCY: 2
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
 networks:
   edge:
   backend:
