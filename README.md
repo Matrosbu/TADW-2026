@@ -13,6 +13,8 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | Infraestructura: Compose, redes aisladas, healthchecks, volúmenes | Implementado |
 | Gateway: catálogo, reseñas, estado del sistema, publicación de interacciones | Implementado |
 | Ingest-consumer | Implementado |
+| Servicio `llm` (modelo de lenguaje local, sin internet) | Implementado |
+| `llm-service` (clasificación de rating, traducción y chat) | En desarrollo |
 | Frontend: catálogo, ficha, selector de usuario, votos, aviso de curación | Implementado |
 | Agente de limpieza + LLM + auditoría | En desarrollo |
 | Vista `/audit` | Pendiente |
@@ -31,7 +33,9 @@ docker compose up --build
 
 Abrir <http://localhost:8080>. Es el único puerto publicado.
 
-- **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](#arranque-en-frío-vs-caliente)).
+> **Primera construcción:** el servicio `llm` descarga el modelo (1,1 GB) y su imagen base al hacer `build`: tarda entre 3 y 9 minutos según la conexión. Las construcciones siguientes usan la caché de capas. Hace falta acceso a `huggingface.co` y `ghcr.io` solo durante el `build`; en ejecución ningún servicio necesita internet.
+
+- **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos) y el modelo de lenguaje tarda 45 a 80 segundos en cargarse (ningún servicio espera por él). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](#arranque-en-frío-vs-caliente)).
 - **Reinicios (calientes):** `docker compose up` reutiliza los volúmenes de MongoDB y RabbitMQ; el dataset no se vuelve a importar.
 - **Empezar de cero:** `docker compose down -v` elimina los volúmenes y el siguiente arranque vuelve a ser en frío.
 - **Configuración:** los valores de desarrollo están como defaults en `docker-compose.yml` para que el sistema arranque sin configurar nada. Se pueden sobrescribir con un archivo `.env` (ver `.env.example`).
@@ -47,9 +51,10 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 | `ingest-consumer` | Python 3.12, aio-pika, PyMongo | Consume la cola `interactions`, valida y persiste en MongoDB | `backend`, `data` |
 | `mongo` | `mongo:8.0` (imagen oficial) | Catálogo, reseñas, auditoría y estado del sistema | `data` |
 | `rabbitmq` | `rabbitmq:4-management` (imagen oficial) | Mensajería: ingesta de interacciones y eventos entre servicios | `backend` |
-| `cleaner` *(en desarrollo)* | Python | Agente de limpieza con LLM y registro de auditoría | `backend`, `data`, `egress` |
+| `cleaner` *(en desarrollo)* | Python | Agente de limpieza con LLM y registro de auditoría | `backend`, `data` |
 | `recsys` *(en desarrollo)* | Python | Índices en memoria y API de recomendaciones | `backend`, `data` |
-| `llm-service` *(en desarrollo)* | Python | Traducción y chat; custodia de la clave del LLM | `backend`, `egress` |
+| `llm` | `llama.cpp` (imagen oficial) + Qwen2.5-1.5B-Instruct | Modelo de lenguaje local; el modelo viaja dentro de la imagen | `backend` |
+| `llm-service` *(en desarrollo)* | Python 3.12, FastAPI | Prompts, caché y concurrencia sobre `llm`: clasificación de rating, traducción y chat | `backend` |
 
 ### Redes y aislamiento
 
@@ -66,15 +71,14 @@ flowchart TB
     rabbitmq[("RabbitMQ")]
     consumer["ingest-consumer<br/>backend + data"]
     recsys["recsys<br/>backend + data"]
-    cleaner["cleaner<br/>backend + data + egress"]
-    llm["llm-service<br/>backend + egress"]
+    cleaner["cleaner<br/>backend + data"]
+    llmsvc["llm-service<br/>backend"]
+    llm["llm<br/>llama.cpp + Qwen2.5<br/>backend"]
   end
 
   subgraph data["red data (interna)"]
     mongo[("MongoDB")]
   end
-
-  internet(("Internet<br/>(red egress)"))
 
   frontend -->|"/api/*"| gateway
   gateway -->|"publica"| rabbitmq
@@ -82,51 +86,56 @@ flowchart TB
   consumer -->|"upsert"| mongo
   gateway -->|"lee"| mongo
   gateway -.->|"recomendaciones"| recsys
-  gateway -.->|"traducción y chat"| llm
+  gateway -.->|"traducción y chat"| llmsvc
   cleaner -.->|"limpia y audita"| mongo
   cleaner -.->|"data.cleaned"| rabbitmq
   rabbitmq -.->|"data.cleaned"| recsys
   recsys -.->|"lee"| mongo
-  cleaner -.-> internet
-  llm -.-> internet
+  cleaner -.->|"rating por comentario"| llmsvc
+  llmsvc -->|"inferencia"| llm
   frontend -.-|"✗ sin ruta ni DNS"| mongo
 
   classDef pending stroke-dasharray: 5 5
-  class recsys,cleaner,llm pending
+  class recsys,cleaner,llmsvc pending
   linkStyle 14 stroke:#d33,stroke-width:2px,stroke-dasharray:4 4
 ```
 
 Línea punteada: componentes en desarrollo.
 
-| Servicio | `edge` | `backend` (interna) | `data` (interna) | `egress` |
-|---|:---:|:---:|:---:|:---:|
-| `frontend` | ✔ | | | |
-| `gateway` | ✔ | ✔ | ✔ | |
-| `ingest-consumer` | | ✔ | ✔ | |
-| `rabbitmq` | | ✔ | | |
-| `mongo` | | | ✔ | |
-| `cleaner` *(en desarrollo)* | | ✔ | ✔ | ✔ |
-| `recsys` *(en desarrollo)* | | ✔ | ✔ | |
-| `llm-service` *(en desarrollo)* | | ✔ | | ✔ |
+| Servicio | `edge` | `backend` (interna) | `data` (interna) |
+|---|:---:|:---:|:---:|
+| `frontend` | ✔ | | |
+| `gateway` | ✔ | ✔ | ✔ |
+| `ingest-consumer` | | ✔ | ✔ |
+| `rabbitmq` | | ✔ | |
+| `mongo` | | | ✔ |
+| `llm` | | ✔ | |
+| `cleaner` *(en desarrollo)* | | ✔ | ✔ |
+| `recsys` *(en desarrollo)* | | ✔ | ✔ |
+| `llm-service` *(en desarrollo)* | | ✔ | |
 
 **Por qué esta topología**
 
 - **El frontend no puede alcanzar MongoDB.** Solo comparte red con el gateway. El DNS de Docker únicamente resuelve nombres de servicios que están en una red en común, así que desde el contenedor del frontend `mongo` ni siquiera se resuelve. Todo acceso a datos pasa por el gateway, que valida cada petición.
 - **`backend` y `data` son redes internas** (`internal: true`): sin salida a internet y sin acceso desde el host. Lo único expuesto al exterior es el puerto 8080 del frontend; ni MongoDB ni RabbitMQ (ni su consola de administración) publican puertos.
 - **Mínimo privilegio.** Cada servicio está solo en las redes que necesita: el consumer no está en `edge`; RabbitMQ no está en `data`; MongoDB no está en `backend`.
-- **`egress` es la única red con salida a internet**, reservada para los servicios que llaman a un LLM externo (`cleaner` y `llm-service`). La clave del LLM nunca llega al navegador: las llamadas pasan por el backend.
+- **Ningún servicio necesita internet en ejecución.** El modelo de lenguaje corre dentro de la propia pila (servicio `llm`, solo en `backend`), así que ni el agente de limpieza ni el chat necesitan una API externa ni una clave: no hay secretos de LLM que proteger ni datos que salgan del entorno.
 
 **Cómo comprobarlo**
 
 ```bash
 docker compose exec frontend getent hosts gateway   # resuelve
 docker compose exec frontend getent hosts mongo     # sin salida: no resuelve
+docker compose exec frontend getent hosts llm       # sin salida: no resuelve
+docker compose exec llm curl -sS -m 5 https://example.com   # falla: backend no tiene salida a internet
 docker compose config | grep -B1 -A2 internal       # backend y data son internal: true
 ```
 
 ### Arranque y dependencias
 
 Mongo y RabbitMQ tienen healthchecks (Mongo verifica que el dataset y sus índices ya estén cargados) y los servicios que dependen de ellos esperan con `depends_on: condition: service_healthy`. Los servicios Python reintentan con espera creciente al conectarse a Mongo y RabbitMQ y no asumen que ya están listos. Los datos persisten en los volúmenes `mongo_data` y `rabbitmq_data`; RabbitMQ usa un hostname fijo para que su cola durable sobreviva a `docker compose down` / `up`.
+
+**Ningún servicio depende de que el modelo de lenguaje esté listo** (no hay `depends_on` hacia `llm`): su carga tarda más que la del resto y, si se la esperara, una máquina lenta impediría que `docker compose up` termine. El catálogo, las valoraciones y la interfaz arrancan sin él; quienes lo consumen reintentan hasta que responda.
 
 ### Flujo de una valoración (voto + comentario)
 
@@ -245,7 +254,39 @@ Anomalías relevadas en el dataset crudo (19.842 películas, 61.488 reseñas):
 | `reviews` | Fechas no ISO (`yesterday`, `circa 2020`, `dd/mm/yyyy`, epoch en ms) / futuras | 910 / 29 |
 | `reviews` | Usuario anónimo (`user_id` vacío o `usr_0000`) | 459 |
 
-> **PENDIENTE:** estrategia de limpieza (reglas determinísticas por anomalía y decisiones sobre los casos ambiguos), uso del LLM (modelo elegido, por qué, prompt, y exactitud medida contra las reseñas con rating conocido), manejo de fallos del LLM, y cómo se garantiza que el proceso es reanudable y no se repite en el arranque en caliente.
+### Modelo de lenguaje (servicio `llm`)
+
+**Restricción de diseño:** el sistema debe arrancar con un único `docker compose up --build`, sin pasos manuales ni claves de API que el evaluador tenga que aportar. Por eso el modelo es local y viaja dentro de la imagen.
+
+| Decisión | Elección |
+|---|---|
+| Modelo | Qwen2.5-1.5B-Instruct, cuantizado `q4_k_m` (GGUF, 1,12 GB); inferencia en CPU |
+| Servidor | `llama.cpp` (`llama-server`), imagen oficial fijada por *digest*; API compatible con OpenAI |
+| Integridad | El `build` verifica el `sha256` del modelo descargado y falla si no coincide |
+| Aislamiento | Solo en la red `backend` (interna): sin salida a internet, sin puertos publicados |
+| Recursos | `mem_limit: 2g` para no desplazar a MongoDB y RabbitMQ |
+
+**Por qué `llama.cpp` y no Ollama.** Se midieron ambos con el mismo modelo en la misma máquina (Docker Desktop con 4 CPUs y 3,5 GB de RAM):
+
+| | Ollama (modelo incluido) | `llama.cpp` |
+|---|---|---|
+| Tamaño de la imagen | 10,5 GB | 3,37 GB |
+| Carga inicial del modelo | 87 a 106 s | 45 a 76 s |
+| Memoria en uso | 1,65 GiB | 1,11 GiB |
+
+**Exactitud medida contra datos reales.** Los comentarios del dataset son plantillas cuyo rating original se conoce, así que se evaluó al modelo infiriendo el rating a partir del comentario, con reseñas de rating conocido tomadas al azar:
+
+| Prueba | Muestra | Exacta | A ±1 estrella |
+|---|---|---|---|
+| Comentario completo, servidor Ollama | 60 reseñas | 57 (95 %) | — |
+| Comentario completo, servidor `llama.cpp` (configuración final) | 60 reseñas | 54 (90 %) | 59 (98 %) |
+| Solo la primera frase del comentario | 31 plantillas | 24 (77 %) | 31 (100 %) |
+
+Los errores son siempre de una estrella y caen en las fronteras entre puntajes contiguos (1↔2 y 3↔4), donde las propias plantillas del dataset son ambiguas. Agregar ejemplos al prompt (*few-shot*) no mejoró el resultado (24 de 31 con y sin ejemplos). Un prompt que permitía responder «sin información» empeoró la clasificación de comentarios válidos (15 de 37) y se descartó. La latencia medida es de ~0,9 s por clasificación con el modelo en memoria.
+
+**Hallazgo de calidad de datos.** Al agrupar las reseñas con rating válido por la primera frase de su comentario, 37 de las 55 frases distintas tienen casi siempre el mismo rating (≥ 90 %: plantillas coherentes) y 18 no: son comentarios basura (`...`, `1234`, `???`, `none`, `ok`, `idk`, `nice`, `good`, `asdf`, `n/a`, `test`, `Update: Changed my mind after rewatching`, entre otros) cuyo rating no guarda relación con el texto. Suman ~1.700 reseñas con puntaje en rango pero sin información, que conviene aislar antes de recomendar.
+
+> **PENDIENTE:** estrategia de limpieza (reglas determinísticas por anomalía y decisiones sobre los casos ambiguos), cómo usa el agente el LLM (qué casos le deriva y cuántos, caché por texto, tiempo total medido y manejo de fallos del modelo), y cómo se garantiza que el proceso es reanudable y no se repite en el arranque en caliente.
 
 ## Auditoría: ruta oculta `/audit`
 
@@ -257,11 +298,13 @@ Anomalías relevadas en el dataset crudo (19.842 películas, 61.488 reseñas):
 
 ## Integraciones con LLM en la interfaz
 
-> **PENDIENTE:** traducción multilingüe y/o asistente cinéfilo conversacional: qué se implementó, qué modelo usa, y cómo se protege la clave (solo en el backend).
+El modelo (`llm`) y el servicio que lo expone (`llm-service`: clasificación de rating, traducción al español/inglés y asistente cinéfilo) corren dentro de la red `backend`; el navegador solo habla con el gateway. No hay clave de API que proteger porque no se usa ningún servicio externo.
+
+> **PENDIENTE:** qué integraciones quedaron en la interfaz (traducción de sinopsis y reseñas, chat sobre la película), sus rutas en el gateway y la calidad observada.
 
 ## Seguridad
 
-- **Sin secretos en el repositorio:** la configuración llega por variables de entorno. Los valores por defecto del compose son solo de desarrollo; para otro entorno se sobrescriben con `.env`.
+- **Sin secretos en el repositorio ni claves externas:** la configuración llega por variables de entorno y el LLM es local. Los valores por defecto del compose son solo de desarrollo; para otro entorno se sobrescriben con `.env`.
 - **Contenido de usuarios tratado como no confiable:** la interfaz construye el DOM con `textContent` (sin `innerHTML` con datos) y nginx envía una CSP restrictiva (`script-src` y `style-src` solo `'self'`) y `X-Content-Type-Options: nosniff`.
 - **Datos personales:** el correo de los usuarios nunca sale por la API.
 - **Validación en la frontera:** el gateway valida cada petición, y el consumer vuelve a validar cada mensaje; el texto de búsqueda se escapa antes de usarse como expresión regular.
@@ -276,11 +319,15 @@ Anomalías relevadas en el dataset crudo (19.842 películas, 61.488 reseñas):
 ├── gateway/               # API pública (FastAPI): catálogo, estado, publicación en RabbitMQ
 ├── ingest-consumer/       # consumidor de la cola interactions
 ├── frontend/              # nginx + SPA (public/)
+├── llm/                   # llama.cpp + modelo Qwen2.5-1.5B dentro de la imagen
+├── llm-service/           # (en desarrollo) FastAPI: rating, traducción y chat sobre llm
 └── docs/                  # diseño y contratos entre servicios (diseno.md), enunciado
 ```
 
 ## Decisiones y limitaciones conocidas
 
+- Probado con Docker Desktop con 4 CPUs y 3,5 GB de RAM: toda la pila ocupa unos 1,5 GiB en reposo (el modelo, 1,1 GiB). Con menos memoria asignada a Docker, el contenedor `llm` podría terminarse por falta de memoria.
+- La construcción de la imagen `llm` necesita acceso a `huggingface.co` y `ghcr.io`; si no hay red, falla el `build`.
 - Gateway y consumer usan hoy el usuario administrador de MongoDB; queda pendiente un usuario de aplicación con permisos mínimos.
 - Mientras el agente de limpieza trabaja, el catálogo muestra los datos aún sin sanear (por diseño: la exploración nunca se bloquea).
 - La búsqueda por título recorre la colección (~150 ms con 20.000 películas); alcanza para este volumen y evita un índice de texto.
