@@ -9,4 +9,4 @@ RUN curl -fL --retry 3 -o model.gguf https://huggingface.co/Qwen/Qwen2.5-1.5B-In
 FROM ghcr.io/ggml-org/llama.cpp:server@sha256:472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb
 COPY --from=dl /tmp/model.gguf /models/model.gguf
 # -c/-np usan contexto total 4096 repartido entre 2 ranuras.
-CMD ["-m","/models/model.gguf","--host","0.0.0.0","--port","8080","-c","4096","-np","2"]
+CMD ["-m","/models/model.gguf","--host","0.0.0.0","--port","8080","-c","4096","-np","2","-lm","none"]
