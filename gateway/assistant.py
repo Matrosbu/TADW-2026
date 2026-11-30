@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 class TranslateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(min_length=1, max_length=3000)
+    text: str = Field(min_length=1, max_length=800)
     target: Literal["es", "en"] = "es"
 
     @field_validator("text", mode="before")
@@ -134,7 +134,7 @@ def _movie_context(movie: dict) -> dict:
         "year": year,
         "plot": plot,
         "genres": _text_list(movie.get("genres", []), 10, 50),
-        "cast": _text_list(movie.get("cast", []), 10, 100),
+        "cast": _text_list(movie.get("cast", []), 5, 100),
         "director": director,
     }
 
