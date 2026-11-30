@@ -15,7 +15,7 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | Ingest-consumer | Implementado |
 | Servicio `llm` (modelo de lenguaje local, sin internet) | Implementado |
 | `llm-service` (clasificación de rating, traducción y chat) | Implementado |
-| Rutas del gateway `/api/translate` y `/api/chat` | En desarrollo |
+| Rutas del gateway `/api/translate` y `/api/chat` | Implementado |
 | Frontend: catálogo, ficha, selector de usuario, votos, aviso de curación | Implementado |
 | Agente de limpieza + LLM + auditoría | En desarrollo |
 | Vista `/audit` | Pendiente |
@@ -36,7 +36,7 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 
 > **Primera construcción:** el servicio `llm` descarga el modelo (1,1 GB) y su imagen base al hacer `build`: tarda entre 3 y 9 minutos según la conexión. Las construcciones siguientes usan la caché de capas. Hace falta acceso a `huggingface.co` y `ghcr.io` solo durante el `build`; en ejecución ningún servicio necesita internet.
 
-- **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos) y el modelo de lenguaje tarda 45 a 80 segundos en cargarse (ningún servicio espera por él). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](#arranque-en-frío-vs-caliente)).
+- **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos) y el modelo de lenguaje tarda de 30 a 100 segundos en cargarse, y hasta unos 3 minutos si la máquina está muy cargada (ningún servicio espera por él). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](#arranque-en-frío-vs-caliente)).
 - **Reinicios (calientes):** `docker compose up` reutiliza los volúmenes de MongoDB y RabbitMQ; el dataset no se vuelve a importar.
 - **Empezar de cero:** `docker compose down -v` elimina los volúmenes y el siguiente arranque vuelve a ser en frío.
 - **Configuración:** los valores de desarrollo están como defaults en `docker-compose.yml` para que el sistema arranque sin configurar nada. Se pueden sobrescribir con un archivo `.env` (ver `.env.example`).
@@ -232,7 +232,9 @@ Los errores siempre son JSON `{ "error": "mensaje" }` con el código HTTP correc
 
 Las respuestas paginadas tienen la forma `{ "items": [...], "page": n, "size": n, "total": n }`.
 
-> **PENDIENTE:** agregar `POST /api/translate` y `POST /api/chat` (proxy a `llm-service`; en el chat el gateway arma el contexto de la película desde MongoDB), `GET /api/recommendations`, `GET /api/movies/{id}/similar` y `GET /api/audit/*`.
+`POST /api/translate` (`{ text, target: "es"|"en" }`) y `POST /api/chat` (`{ message, history, movie_id }`) hacen de proxy a `llm-service`. En el chat, `movie_id` es obligatorio: el gateway carga la película desde MongoDB y arma el contexto (título, año, sinopsis, géneros, reparto y director), así que el cliente no envía datos de la película. Si el modelo no está disponible responden `503` con `Retry-After: 5`; si rechaza la solicitud, `502`. Los tiempos de espera son 55 s (gateway) y 60 s (nginx): la primera respuesta tras una pausa puede tardar hasta ~30 s (ver [Decisiones y limitaciones conocidas](#decisiones-y-limitaciones-conocidas)).
+
+> **PENDIENTE:** `GET /api/recommendations`, `GET /api/movies/{id}/similar` y `GET /api/audit/*`.
 
 ## Agente de limpieza y uso del LLM
 
@@ -265,14 +267,14 @@ Anomalías relevadas en el dataset crudo (19.842 películas, 61.488 reseñas):
 | Servidor | `llama.cpp` (`llama-server`), imagen oficial fijada por *digest*; API compatible con OpenAI |
 | Integridad | El `build` verifica el `sha256` del modelo descargado y falla si no coincide |
 | Aislamiento | Solo en la red `backend` (interna): sin salida a internet, sin puertos publicados |
-| Recursos | `mem_limit: 2g` para no desplazar a MongoDB y RabbitMQ |
+| Recursos | `mem_limit: 2g` para no desplazar a MongoDB y RabbitMQ; `-t 3` hilos (deja uno libre al resto de la pila) y `-lm none` (sin carga diferida del modelo) |
 
 **Por qué `llama.cpp` y no Ollama.** Se midieron ambos con el mismo modelo en la misma máquina (Docker Desktop con 4 CPUs y 3,5 GB de RAM):
 
 | | Ollama (modelo incluido) | `llama.cpp` |
 |---|---|---|
 | Tamaño de la imagen | 10,5 GB | 3,37 GB |
-| Carga inicial del modelo | 87 a 106 s | 45 a 76 s |
+| Carga inicial del modelo | 87 a 106 s | 31 a 97 s (hasta ~180 s con la máquina cargada) |
 | Memoria en uso | 1,65 GiB | 1,11 GiB |
 
 **Exactitud medida contra datos reales.** Los comentarios del dataset son plantillas cuyo rating original se conoce, así que se evaluó al modelo infiriendo el rating a partir del comentario, con reseñas de rating conocido tomadas al azar:
@@ -282,8 +284,11 @@ Anomalías relevadas en el dataset crudo (19.842 películas, 61.488 reseñas):
 | Comentario completo, servidor Ollama | 60 reseñas | 57 (95 %) | — |
 | Comentario completo, servidor `llama.cpp` (configuración final) | 60 reseñas | 54 (90 %) | 59 (98 %) |
 | Solo la primera frase del comentario | 31 plantillas | 24 (77 %) | 31 (100 %) |
+| Por plantilla: 3 comentarios completos por primera frase, mayoría de votos | 36 plantillas | 36 (100 %) | 36 (100 %) |
 
-Los errores son siempre de una estrella y caen en las fronteras entre puntajes contiguos (1↔2 y 3↔4), donde las propias plantillas del dataset son ambiguas. Agregar ejemplos al prompt (*few-shot*) no mejoró el resultado (24 de 31 con y sin ejemplos). Un prompt que permitía responder «sin información» empeoró la clasificación de comentarios válidos (15 de 37) y se descartó. La latencia medida es de ~0,9 s por clasificación con el modelo en memoria.
+En la última fila, a nivel de comentario individual el modelo acertó 103 de 108 (95,4 %); la votación por plantilla corrige los 5 errores sueltos.
+
+Los errores son siempre de una estrella y caen en las fronteras entre puntajes contiguos (1↔2 y 3↔4), donde las propias plantillas del dataset son ambiguas. Agregar ejemplos al prompt (*few-shot*) no mejoró el resultado (24 de 31 con y sin ejemplos). Un prompt que permitía responder «sin información» empeoró la clasificación de comentarios válidos (15 de 37) y se descartó. La generación es lenta en CPU: entre ~2 y ~7 tokens/s según la carga de la máquina (medición ruidosa, porque el resto de la pila compite por los mismos núcleos). Clasificar los ~840 textos a imputar uno por uno llevaría entre 22 y 35 minutos; por eso el agente de limpieza clasifica por plantilla: 36 plantillas × 3 representantes, unos 4,5 minutos medidos (272 s).
 
 **Hallazgo de calidad de datos.** Al agrupar las reseñas con rating válido por la primera frase de su comentario, 37 de las 55 frases distintas tienen casi siempre el mismo rating (≥ 90 %: plantillas coherentes) y 18 no: son comentarios basura (`...`, `1234`, `???`, `none`, `ok`, `idk`, `nice`, `good`, `asdf`, `n/a`, `test`, `Update: Changed my mind after rewatching`, entre otros) cuyo rating no guarda relación con el texto. Suman ~1.700 reseñas con puntaje en rango pero sin información, que conviene aislar antes de recomendar.
 
@@ -311,7 +316,7 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 | `GET /ready` | `200` si el modelo responde; `503` si todavía carga o está caído |
 | `POST /rating` | Infiere el rating (1–5) de un comentario. Caché LRU en memoria (5.000 textos) |
 | `POST /rating/batch` | Hasta 50 comentarios; el error de un elemento no falla el lote |
-| `POST /translate` | Traduce un texto (hasta 3.000 caracteres) al español o al inglés |
+| `POST /translate` | Traduce un texto (hasta 800 caracteres) al español o al inglés |
 | `POST /chat` | Asistente cinéfilo; recibe la película como contexto |
 
 - **Errores:** `400` validación, `502` el modelo rechazó la solicitud o respondió algo no interpretable (no se reintenta), `503` modelo no disponible, con `Retry-After`.
@@ -320,7 +325,7 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 - **Privacidad:** no se registra el contenido de comentarios ni de mensajes.
 - **Calidad observada de la traducción:** correcta pero a veces poco natural (por ejemplo, «Un masterclass en la moderna cinematografía»): es el límite de un modelo de 1,5B.
 
-> **PENDIENTE:** rutas `POST /api/translate` y `POST /api/chat` del gateway, qué integraciones quedaron en la interfaz (traducción de sinopsis y reseñas, chat sobre la película) y la calidad observada en uso.
+> **PENDIENTE:** qué integraciones quedaron en la interfaz (traducción de sinopsis y reseñas, chat sobre la película) y la calidad observada en uso.
 
 ## Seguridad
 
@@ -348,7 +353,8 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 ## Decisiones y limitaciones conocidas
 
 - La caché de `/rating` vive en memoria: se pierde al reiniciar `llm-service` (el agente de limpieza guarda sus propios resultados).
-- Probado con Docker Desktop con 4 CPUs y 3,5 GB de RAM: toda la pila ocupa unos 1,5 GiB en reposo (el modelo, 1,1 GiB). Con menos memoria asignada a Docker, el contenedor `llm` podría terminarse por falta de memoria.
+- Probado con Docker Desktop con 4 CPUs y 3,5 GB de RAM: toda la pila ocupa unos 1,5 GiB en reposo (el modelo, entre 1,1 y 1,2 GiB). Con menos memoria asignada a Docker, el contenedor `llm` podría terminarse por falta de memoria.
+- El asistente (traducción y chat) responde en 3 a 7 s en régimen; la primera respuesta tras una pausa tardó entre 17 y 30 s en cinco mediciones. Los registros de `llama.cpp` indican que la demora ocurre dentro del motor de inferencia (una evaluación de 1 token, con el prompt ya en caché, llegó a tardar 10 a 12 s frente a ~0,1 s en régimen) y no en el gateway ni en MongoDB. La causa exacta no se determinó y un ping periódico no la evitó, así que la interfaz muestra un estado de espera. Durante las pruebas, la VM de Docker (3,5 GB) tenía 341 MB de su 1 GB de swap en uso con la pila levantada: es compatible con esas demoras, pero no se probó que sea la causa. Asignar más memoria a Docker es lo primero a intentar. Los tiempos de espera son 55 s (gateway) y 60 s (nginx), y la interfaz debe mostrar un estado de espera. Los ajustes `-t 3` y `-lm none` se eligieron por estas mediciones, pero los experimentos fueron ruidosos y no prueban con precisión cuál de los dos pesa más.
 - La construcción de la imagen `llm` necesita acceso a `huggingface.co` y `ghcr.io`; si no hay red, falla el `build`.
 - Gateway y consumer usan hoy el usuario administrador de MongoDB; queda pendiente un usuario de aplicación con permisos mínimos.
 - Mientras el agente de limpieza trabaja, el catálogo muestra los datos aún sin sanear (por diseño: la exploración nunca se bloquea).
