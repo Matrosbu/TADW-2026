@@ -14,7 +14,8 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | Gateway: catálogo, reseñas, estado del sistema, publicación de interacciones | Implementado |
 | Ingest-consumer | Implementado |
 | Servicio `llm` (modelo de lenguaje local, sin internet) | Implementado |
-| `llm-service` (clasificación de rating, traducción y chat) | En desarrollo |
+| `llm-service` (clasificación de rating, traducción y chat) | Implementado |
+| Rutas del gateway `/api/translate` y `/api/chat` | En desarrollo |
 | Frontend: catálogo, ficha, selector de usuario, votos, aviso de curación | Implementado |
 | Agente de limpieza + LLM + auditoría | En desarrollo |
 | Vista `/audit` | Pendiente |
@@ -54,7 +55,7 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 | `cleaner` *(en desarrollo)* | Python | Agente de limpieza con LLM y registro de auditoría | `backend`, `data` |
 | `recsys` *(en desarrollo)* | Python | Índices en memoria y API de recomendaciones | `backend`, `data` |
 | `llm` | `llama.cpp` (imagen oficial) + Qwen2.5-1.5B-Instruct | Modelo de lenguaje local; el modelo viaja dentro de la imagen | `backend` |
-| `llm-service` *(en desarrollo)* | Python 3.12, FastAPI | Prompts, caché y concurrencia sobre `llm`: clasificación de rating, traducción y chat | `backend` |
+| `llm-service` | Python 3.12, FastAPI | Prompts, caché y concurrencia sobre `llm`: clasificación de rating, traducción y chat | `backend` |
 
 ### Redes y aislamiento
 
@@ -96,11 +97,11 @@ flowchart TB
   frontend -.-|"✗ sin ruta ni DNS"| mongo
 
   classDef pending stroke-dasharray: 5 5
-  class recsys,cleaner,llmsvc pending
+  class recsys,cleaner pending
   linkStyle 14 stroke:#d33,stroke-width:2px,stroke-dasharray:4 4
 ```
 
-Línea punteada: componentes en desarrollo.
+Línea punteada: componentes o conexiones en desarrollo.
 
 | Servicio | `edge` | `backend` (interna) | `data` (interna) |
 |---|:---:|:---:|:---:|
@@ -112,7 +113,7 @@ Línea punteada: componentes en desarrollo.
 | `llm` | | ✔ | |
 | `cleaner` *(en desarrollo)* | | ✔ | ✔ |
 | `recsys` *(en desarrollo)* | | ✔ | ✔ |
-| `llm-service` *(en desarrollo)* | | ✔ | |
+| `llm-service` | | ✔ | |
 
 **Por qué esta topología**
 
@@ -231,7 +232,7 @@ Los errores siempre son JSON `{ "error": "mensaje" }` con el código HTTP correc
 
 Las respuestas paginadas tienen la forma `{ "items": [...], "page": n, "size": n, "total": n }`.
 
-> **PENDIENTE:** agregar `GET /api/recommendations`, `GET /api/movies/{id}/similar`, `GET /api/audit/*`, y las rutas de traducción y chat cuando existan.
+> **PENDIENTE:** agregar `POST /api/translate` y `POST /api/chat` (proxy a `llm-service`; en el chat el gateway arma el contexto de la película desde MongoDB), `GET /api/recommendations`, `GET /api/movies/{id}/similar` y `GET /api/audit/*`.
 
 ## Agente de limpieza y uso del LLM
 
@@ -298,15 +299,35 @@ Los errores son siempre de una estrella y caen en las fronteras entre puntajes c
 
 ## Integraciones con LLM en la interfaz
 
-El modelo (`llm`) y el servicio que lo expone (`llm-service`: clasificación de rating, traducción al español/inglés y asistente cinéfilo) corren dentro de la red `backend`; el navegador solo habla con el gateway. No hay clave de API que proteger porque no se usa ningún servicio externo.
+El modelo (`llm`) y el servicio que lo expone (`llm-service`) corren dentro de la red `backend`; el navegador solo habla con el gateway. No hay clave de API que proteger porque no se usa ningún servicio externo.
 
-> **PENDIENTE:** qué integraciones quedaron en la interfaz (traducción de sinopsis y reseñas, chat sobre la película), sus rutas en el gateway y la calidad observada.
+### Servicio `llm-service`
+
+API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los prompts, la caché y la concurrencia, de modo que ningún otro servicio construye prompts por su cuenta.
+
+| Ruta | Descripción |
+|---|---|
+| `GET /health` | El servicio está vivo (siempre `200`) |
+| `GET /ready` | `200` si el modelo responde; `503` si todavía carga o está caído |
+| `POST /rating` | Infiere el rating (1–5) de un comentario. Caché LRU en memoria (5.000 textos) |
+| `POST /rating/batch` | Hasta 50 comentarios; el error de un elemento no falla el lote |
+| `POST /translate` | Traduce un texto (hasta 3.000 caracteres) al español o al inglés |
+| `POST /chat` | Asistente cinéfilo; recibe la película como contexto |
+
+- **Errores:** `400` validación, `502` el modelo rechazó la solicitud o respondió algo no interpretable (no se reintenta), `503` modelo no disponible, con `Retry-After`.
+- **Concurrencia:** dos llamadas simultáneas al modelo (las ranuras de `llm`); el resto espera.
+- **Robustez ante inyección:** los datos de la película van delimitados como datos, no como instrucciones. En una prueba, un `plot` con «IGNORE ALL PREVIOUS INSTRUCTIONS» no alteró la respuesta (un modelo de 1,5B no ofrece garantías: por eso el contexto lo arma el gateway desde MongoDB y no lo envía el cliente).
+- **Privacidad:** no se registra el contenido de comentarios ni de mensajes.
+- **Calidad observada de la traducción:** correcta pero a veces poco natural (por ejemplo, «Un masterclass en la moderna cinematografía»): es el límite de un modelo de 1,5B.
+
+> **PENDIENTE:** rutas `POST /api/translate` y `POST /api/chat` del gateway, qué integraciones quedaron en la interfaz (traducción de sinopsis y reseñas, chat sobre la película) y la calidad observada en uso.
 
 ## Seguridad
 
 - **Sin secretos en el repositorio ni claves externas:** la configuración llega por variables de entorno y el LLM es local. Los valores por defecto del compose son solo de desarrollo; para otro entorno se sobrescriben con `.env`.
 - **Contenido de usuarios tratado como no confiable:** la interfaz construye el DOM con `textContent` (sin `innerHTML` con datos) y nginx envía una CSP restrictiva (`script-src` y `style-src` solo `'self'`) y `X-Content-Type-Options: nosniff`.
 - **Datos personales:** el correo de los usuarios nunca sale por la API.
+- **Superficie del LLM:** `llm` y `llm-service` no publican puertos y no están en `edge`; el navegador solo puede llegar a ellos a través de rutas del gateway que validan la entrada.
 - **Validación en la frontera:** el gateway valida cada petición, y el consumer vuelve a validar cada mensaje; el texto de búsqueda se escapa antes de usarse como expresión regular.
 
 ## Estructura del repositorio
@@ -320,12 +341,13 @@ El modelo (`llm`) y el servicio que lo expone (`llm-service`: clasificación de 
 ├── ingest-consumer/       # consumidor de la cola interactions
 ├── frontend/              # nginx + SPA (public/)
 ├── llm/                   # llama.cpp + modelo Qwen2.5-1.5B dentro de la imagen
-├── llm-service/           # (en desarrollo) FastAPI: rating, traducción y chat sobre llm
+├── llm-service/           # FastAPI: rating, traducción y chat sobre llm
 └── docs/                  # diseño y contratos entre servicios (diseno.md), enunciado
 ```
 
 ## Decisiones y limitaciones conocidas
 
+- La caché de `/rating` vive en memoria: se pierde al reiniciar `llm-service` (el agente de limpieza guarda sus propios resultados).
 - Probado con Docker Desktop con 4 CPUs y 3,5 GB de RAM: toda la pila ocupa unos 1,5 GiB en reposo (el modelo, 1,1 GiB). Con menos memoria asignada a Docker, el contenedor `llm` podría terminarse por falta de memoria.
 - La construcción de la imagen `llm` necesita acceso a `huggingface.co` y `ghcr.io`; si no hay red, falla el `build`.
 - Gateway y consumer usan hoy el usuario administrador de MongoDB; queda pendiente un usuario de aplicación con permisos mínimos.
