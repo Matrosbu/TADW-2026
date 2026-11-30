@@ -74,7 +74,7 @@ class BatchRatingRequest(BaseModel):
 
 
 class TranslateRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=3000)
+    text: str = Field(min_length=1, max_length=800)
     target: Literal["es", "en"] = "es"
 
     @field_validator("text", mode="before")
@@ -224,7 +224,7 @@ async def translate(body: TranslateRequest):
             {"role": "system", "content": TRANSLATE_SYSTEM + f" Idioma solicitado: {language}."},
             {"role": "user", "content": body.text},
         ],
-        max_tokens=700,
+        max_tokens=min(250, max(48, len(body.text) // 2)),
         temperature=0,
     )
     log_request("POST /translate", started)
@@ -241,9 +241,9 @@ async def chat(body: ChatRequest):
         movie_data = {
             "title": body.movie.title[:300],
             "year": body.movie.year,
-            "plot": body.movie.plot[:1500],
+            "plot": body.movie.plot[:800],
             "genres": [genre[:50] for genre in body.movie.genres[:10]],
-            "cast": [actor[:100] for actor in body.movie.cast[:10]],
+            "cast": [actor[:100] for actor in body.movie.cast[:5]],
             "director": body.movie.director[:200],
         }
         messages.append({
@@ -254,6 +254,6 @@ async def chat(body: ChatRequest):
     messages.extend({"role": item.role, "content": item.content} for item in body.history)
     messages.append({"role": "user", "content": body.message})
 
-    reply = await app.state.llm.chat(messages, max_tokens=300, temperature=0.3)
+    reply = await app.state.llm.chat(messages, max_tokens=120, temperature=0.3)
     log_request("POST /chat", started)
     return {"reply": reply}

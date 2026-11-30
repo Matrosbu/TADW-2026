@@ -1,8 +1,11 @@
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+
+import httpx
 
 from fastapi import Request, FastAPI
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +18,7 @@ from catalog import router as catalog_router
 from messaging import RabbitPublisher
 from pipeline import router as pipeline_router, votes_allowed
 from storage import MongoStorage
+from assistant import router as assistant_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,7 +36,12 @@ async def lifespan(app: FastAPI):
     await publisher.connect()
     await mongo.connect()
     app.state.mongo = mongo
+    app.state.llm_service = httpx.AsyncClient(
+        base_url=os.getenv("LLM_SERVICE_URL", "http://llm-service:8000").rstrip("/"),
+        timeout=httpx.Timeout(55.0, connect=5.0),
+    )
     yield
+    await app.state.llm_service.aclose()
     await mongo.close()
     await publisher.close()
 
@@ -40,6 +49,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(catalog_router)
 app.include_router(pipeline_router)
+app.include_router(assistant_router)
 
 
 class Interaction(BaseModel):
