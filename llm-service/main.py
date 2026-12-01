@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from llm_client import LLMBadRequest, LLMClient, LLMUnavailable, LLM_URL
-from prompts import CHAT_SYSTEM, TRANSLATE_SYSTEM, rating_prompt
+from prompts import CHAT_SYSTEM, TRANSLATE_SYSTEM, rating_explain_prompt, rating_prompt
 
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -52,6 +52,7 @@ async def llm_bad_request_handler(request: Request, exc: LLMBadRequest):
 
 class RatingRequest(BaseModel):
     comment: str = Field(min_length=1, max_length=2000)
+    explain: bool = False
 
     @field_validator("comment", mode="before")
     @classmethod
@@ -61,6 +62,7 @@ class RatingRequest(BaseModel):
 
 class BatchRatingRequest(BaseModel):
     comments: list[str] = Field(min_length=1, max_length=50)
+    explain: bool = False
 
     @field_validator("comments", mode="before")
     @classmethod
@@ -108,27 +110,49 @@ class ChatRequest(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
-rating_cache: OrderedDict[str, int] = OrderedDict()
+rating_cache: OrderedDict[str, dict] = OrderedDict()
 
 
 def normalize_comment(value: str) -> str:
     return re.sub(r"\s+", " ", value.strip())
 
 
-def get_cached(comment: str) -> int | None:
+def get_cached(comment: str, explain: bool = False) -> dict | None:
     key = normalize_comment(comment)
-    rating = rating_cache.get(key)
-    if rating is not None:
-        rating_cache.move_to_end(key)
-    return rating
+    entry = rating_cache.get(key)
+    if entry is None or entry.get("rating") is None:
+        return None
+    if explain and not entry.get("reason"):
+        return None
+    rating_cache.move_to_end(key)
+    return entry
 
 
-def put_cached(comment: str, rating: int) -> None:
+def put_cached(comment: str, rating: int, reason: str | None = None) -> None:
     key = normalize_comment(comment)
-    rating_cache[key] = rating
+    entry = rating_cache.get(key, {"rating": rating, "reason": reason})
+    entry["rating"] = rating
+    if reason:
+        entry["reason"] = reason
+    rating_cache[key] = entry
     rating_cache.move_to_end(key)
     while len(rating_cache) > 5000:
         rating_cache.popitem(last=False)
+
+
+def parse_explained_reply(reply: str) -> tuple[int, str] | None:
+    match = re.match(r"\s*([0-5])\s*\|[ \t]*(.*?)\s*$", reply, re.DOTALL)
+    if match is not None:
+        rating = int(match.group(1))
+        reason = re.sub(r"\s+", " ", match.group(2)).strip()[:200]
+        return rating, reason
+
+    match = re.search(r"\b([0-5])\b", reply)
+    if match is None:
+        return None
+    rating = int(match.group(1))
+    reason = "justificacion generica" if rating else "sin informacion suficiente"
+    return rating, reason
 
 
 def log_request(endpoint: str, started: float, cached: bool = False) -> None:
@@ -165,10 +189,35 @@ async def ready():
 @app.post("/rating")
 async def rating(body: RatingRequest):
     started = time.monotonic()
-    cached_rating = get_cached(body.comment)
-    if cached_rating is not None:
+    cached = get_cached(body.comment, explain=body.explain)
+    if cached is not None:
         log_request("POST /rating", started, cached=True)
-        return {"rating": cached_rating, "cached": True}
+        return {
+            "rating": cached["rating"],
+            "reason": cached.get("reason"),
+            "cached": True,
+        }
+
+    if body.explain:
+        reply = await app.state.llm.chat(
+            [{"role": "user", "content": rating_explain_prompt(body.comment)}],
+            max_tokens=60,
+            temperature=0,
+        )
+        parsed = parse_explained_reply(reply)
+        if parsed is None:
+            log_request("POST /rating", started)
+            return JSONResponse(status_code=502, content={"error": "respuesta del modelo no interpretable"})
+        value, reason = parsed
+        if value == 0:
+            log_request("POST /rating", started)
+            return JSONResponse(
+                status_code=502,
+                content={"error": reason or "sin informacion suficiente"},
+            )
+        put_cached(body.comment, value, reason)
+        log_request("POST /rating", started)
+        return {"rating": value, "reason": reason, "cached": False}
 
     reply = await app.state.llm.chat(
         [{"role": "user", "content": rating_prompt(body.comment)}],
@@ -183,7 +232,7 @@ async def rating(body: RatingRequest):
     value = int(match.group(0))
     put_cached(body.comment, value)
     log_request("POST /rating", started)
-    return {"rating": value, "cached": False}
+    return {"rating": value, "reason": None, "cached": False}
 
 
 @app.post("/rating/batch")
@@ -191,10 +240,33 @@ async def rating_batch(body: BatchRatingRequest):
     started = time.monotonic()
 
     async def one(comment: str):
-        cached_rating = get_cached(comment)
-        if cached_rating is not None:
-            return {"rating": cached_rating, "cached": True}
+        cached = get_cached(comment, explain=body.explain)
+        if cached is not None:
+            return {
+                "rating": cached["rating"],
+                "reason": cached.get("reason"),
+                "cached": True,
+            }
         try:
+            if body.explain:
+                reply = await app.state.llm.chat(
+                    [{"role": "user", "content": rating_explain_prompt(comment)}],
+                    max_tokens=60,
+                    temperature=0,
+                )
+                parsed = parse_explained_reply(reply)
+                if parsed is None:
+                    return {"rating": None, "error": "respuesta del modelo no interpretable"}
+                value, reason = parsed
+                if value == 0:
+                    return {
+                        "rating": None,
+                        "reason": reason or "sin informacion suficiente",
+                        "error": "sin informacion suficiente",
+                    }
+                put_cached(comment, value, reason)
+                return {"rating": value, "reason": reason, "cached": False}
+
             reply = await app.state.llm.chat(
                 [{"role": "user", "content": rating_prompt(comment)}],
                 max_tokens=4,
@@ -205,13 +277,13 @@ async def rating_batch(body: BatchRatingRequest):
                 return {"rating": None, "error": "respuesta del modelo no interpretable"}
             value = int(match.group(0))
             put_cached(comment, value)
-            return {"rating": value, "cached": False}
+            return {"rating": value, "reason": None, "cached": False}
         except (LLMUnavailable, LLMBadRequest) as exc:
             return {"rating": None, "error": str(exc)}
 
     import asyncio
     results = await asyncio.gather(*(one(comment) for comment in body.comments))
-    log_request("POST /rating/batch", started, cached=any(r["cached"] for r in results if "cached" in r))
+    log_request("POST /rating/batch", started, cached=any(r.get("cached") for r in results))
     return {"results": results}
 
 
