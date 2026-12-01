@@ -1,9 +1,11 @@
 import logging
+import os
 import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import Request, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -15,6 +17,7 @@ from audit import router as audit_router
 from catalog import router as catalog_router
 from messaging import RabbitPublisher
 from pipeline import router as pipeline_router, votes_allowed
+from recommendations import router as recommendations_router
 from storage import MongoStorage
 
 logging.basicConfig(
@@ -33,7 +36,12 @@ async def lifespan(app: FastAPI):
     await publisher.connect()
     await mongo.connect()
     app.state.mongo = mongo
+    app.state.recsys_client = httpx.AsyncClient(
+        base_url=os.getenv("RECSYS_URL", "http://recsys:8000"),
+        timeout=httpx.Timeout(3.0),
+    )
     yield
+    await app.state.recsys_client.aclose()
     await mongo.close()
     await publisher.close()
 
@@ -42,6 +50,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(catalog_router)
 app.include_router(pipeline_router)
 app.include_router(audit_router)
+app.include_router(recommendations_router)
 
 
 class Interaction(BaseModel):

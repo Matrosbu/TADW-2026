@@ -28,9 +28,14 @@ function setBannerMessage(container, status, readyMessage = false) {
 
   container.hidden = false;
   if (status.phase === "error") {
-    container.append(el("span", "error-state", "La limpieza de datos falló. El catálogo sigue disponible para explorar, pero las nuevas valoraciones están bloqueadas."));
-    if (typeof status.cleaning?.error === "string" && status.cleaning.error) {
-      container.append(el("span", "", `Detalle: ${status.cleaning.error}`));
+    const cleaningFailed = status.cleaning?.status === "failed";
+    const message = cleaningFailed
+      ? "La limpieza de datos falló."
+      : "Falló la preparación del motor de recomendaciones.";
+    container.append(el("span", "error-state", `${message} El catálogo sigue disponible para explorar, pero las nuevas valoraciones están bloqueadas.`));
+    const error = cleaningFailed ? status.cleaning?.error : status.recsys?.error;
+    if (typeof error === "string" && error) {
+      container.append(el("span", "", `Detalle: ${error}`));
     }
   } else if (status.phase === "curating") {
     const stepLabels = {

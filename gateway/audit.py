@@ -7,9 +7,16 @@ router = APIRouter(prefix="/api/audit")
 
 
 @router.get("/summary")
-async def audit_summary(request: Request):
+async def audit_summary(request: Request, run_id: str | None = None):
     db = request.app.state.mongo.db
-    run = await db.audit_runs.find_one({}, sort=[("started_at", -1)])
+    if run_id is not None and (len(run_id) < 1 or len(run_id) > 100):
+        raise HTTPException(status_code=400, detail="run_id inválido")
+
+    query = {"run_id": run_id} if run_id is not None else {}
+    run = await db.audit_runs.find_one(
+        query,
+        sort=[("started_at", -1)] if run_id is None else None,
+    )
     if run is None:
         raise HTTPException(status_code=404, detail="sin ejecuciones de auditoría")
 

@@ -22,7 +22,7 @@ async def get_status(db):
         cleaning_status = "pending"
 
     recsys_status = recsys.get("status")
-    if recsys_status not in ("pending", "building", "ready"):
+    if recsys_status not in ("pending", "building", "ready", "failed"):
         recsys_status = "pending"
 
     step = cleaning.get("step")
@@ -44,12 +44,15 @@ async def get_status(db):
         phase = "error"
     elif cleaning_status != "done":
         phase = "curating"
+    elif recsys_status == "failed":
+        phase = "error"
     elif recsys_status != "ready":
         phase = "indexing"
     else:
         phase = "ready"
 
-    error = cleaning.get("error") if isinstance(cleaning.get("error"), str) else None
+    error_source = cleaning if cleaning_status == "failed" else recsys
+    error = error_source.get("error") if isinstance(error_source.get("error"), str) else None
     warnings = cleaning.get("warnings") if isinstance(cleaning.get("warnings"), list) else []
 
     last_known_phase = phase
@@ -62,7 +65,7 @@ async def get_status(db):
             "error": error,
             "warnings": warnings,
         },
-        "recsys": {"status": recsys_status},
+        "recsys": {"status": recsys_status, "error": recsys.get("error")},
     }
 
 

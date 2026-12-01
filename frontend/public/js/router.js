@@ -25,5 +25,6 @@ export function currentRoute() {
   const match = window.location.pathname.match(/^\/movie\/([0-9A-Fa-f]{24})$/);
   if (match) return { name: "movie", id: match[1] };
   if (window.location.pathname === "/") return { name: "catalog" };
+  if (window.location.pathname === "/audit") return { name: "audit" };
   return { name: "not-found" };
 }

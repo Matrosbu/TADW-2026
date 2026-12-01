@@ -1,5 +1,6 @@
 import { CATALOG_PAGE_SIZE, getGenres, getMovies } from "../api.js";
-import { el, clear, poster, loadingSkeletons, errorView } from "../dom.js";
+import { el, clear, movieGrid, loadingSkeletons, errorView } from "../dom.js";
+import { createRecommendations } from "../components/recommendations.js";
 
 export async function renderCatalog(app) {
   document.title = "Catálogo · DCIC-Flix26";
@@ -25,7 +26,7 @@ export async function renderCatalog(app) {
 
   controls.append(search, select);
   const results = el("div", "catalog-results");
-  section.append(heading, controls, results);
+  section.append(heading, controls, createRecommendations(), results);
   app.append(section);
 
   let availableGenres = [];
@@ -104,29 +105,7 @@ export async function renderCatalog(app) {
         return;
       }
 
-      const grid = el("div", "movie-grid");
-      data.items.forEach((movie) => {
-        if (!movie || typeof movie !== "object") return;
-        const id = typeof movie.id === "string" ? movie.id : "";
-        if (!id) return;
-        const card = el("a", "movie-card");
-        card.href = `/movie/${encodeURIComponent(id)}`;
-        card.dataset.link = "";
-        card.append(poster(movie));
-
-        const body = el("div", "movie-card-body");
-        body.append(el("h2", "movie-card-title", typeof movie.title === "string" ? movie.title : "Sin título"));
-        const meta = el("p", "movie-card-meta");
-        if (Number.isInteger(movie.year) && movie.year > 0) meta.append(document.createTextNode(String(movie.year)));
-        if (movie.imdb && typeof movie.imdb.rating === "number") {
-          if (meta.childNodes.length) meta.append(document.createTextNode(" · "));
-          meta.append(document.createTextNode(`★ ${movie.imdb.rating}`));
-        }
-        body.append(meta);
-        card.append(body);
-        grid.append(card);
-      });
-      results.append(grid);
+      results.append(movieGrid(data.items));
 
       const pager = el("nav", "pagination");
       pager.setAttribute("aria-label", "Paginación del catálogo");

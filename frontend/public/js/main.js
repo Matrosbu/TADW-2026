@@ -1,6 +1,7 @@
 import { installRouter, currentRoute } from "./router.js";
 import { renderCatalog } from "./views/catalog.js";
 import { renderMovie } from "./views/movie.js";
+import { renderAudit } from "./views/audit.js";
 import { el, clear } from "./dom.js";
 import { createUserSelector } from "./components/user-selector.js";
 import { startStatusPoll } from "./status.js";
@@ -19,6 +20,8 @@ function render() {
     renderCatalog(app);
   } else if (route.name === "movie") {
     renderMovie(app, route.id);
+  } else if (route.name === "audit") {
+    renderAudit(app);
   } else {
     document.title = "Página no encontrada · DCIC-Flix26";
     clear(app);

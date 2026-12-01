@@ -1,6 +1,7 @@
 import { REVIEWS_PAGE_SIZE, getMovie, getMovieReviews } from "../api.js";
 import { el, clear, poster, errorView } from "../dom.js";
 import { createReviewForm } from "../components/review-form.js";
+import { createSimilarMovies } from "../components/recommendations.js";
 
 function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
@@ -85,7 +86,7 @@ export async function renderMovie(app, id) {
       }
 
       detail.append(info);
-      section.append(detail);
+      section.append(detail, createSimilarMovies(id));
 
       const reviewsLoader = await renderReviews(section, id);
       section.insertBefore(createReviewForm(id, async (userId, comment) => {

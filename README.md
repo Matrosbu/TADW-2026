@@ -2,7 +2,7 @@
 
 Plataforma web de catálogo cinematográfico basada en microservicios y orquestada con Docker Compose. Proyecto final de *Tópicos Avanzados de Desarrollo Web* (DCIC, UNS, 2026).
 
-El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*) llega con anomalías de calidad deliberadas. Un agente de limpieza con LLM las sanea y audita, y las valoraciones de los usuarios se ingestan de forma asincrónica a través de RabbitMQ. El motor de recomendaciones precomputado (en desarrollo) servirá sugerencias en menos de 100 ms.
+El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*) llega con anomalías de calidad deliberadas. Un agente de limpieza con LLM las sanea y audita, y las valoraciones de los usuarios se ingestan de forma asincrónica a través de RabbitMQ. El motor de recomendaciones híbrido precomputa sus índices antes de servir sugerencias.
 
 ## Estado del proyecto
 
@@ -19,8 +19,8 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | Frontend: catálogo, ficha, selector de usuario, votos, aviso de curación | Implementado |
 | Agente de limpieza (`cleaner`) + LLM + auditoría | Implementado |
 | API de auditoría `/api/audit/*` | Implementado |
-| Vista `/audit` | Pendiente (la API ya está disponible) |
-| Motor de recomendaciones (`recsys`) | Pendiente |
+| Vista `/audit` | Implementada |
+| Motor híbrido (`recsys`) con índices precomputados | Implementado |
 | Traducción / chat con LLM en la interfaz | Pendiente |
 
 ## Cómo ejecutarlo
@@ -49,12 +49,12 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 | Servicio | Tecnología | Responsabilidad | Redes |
 |---|---|---|---|
 | `frontend` | nginx 1.27 + SPA en JavaScript puro | Sirve la interfaz, reenvía `/api/*` al gateway y fija la política de seguridad de contenido (CSP) | `edge` |
-| `gateway` | Python 3.12, FastAPI | Única API pública: catálogo, reseñas, estado del sistema. Publica las interacciones en RabbitMQ | `edge`, `backend`, `data` |
+| `gateway` | Python 3.12, FastAPI | API pública: catálogo, reseñas, auditoría, estado e interacciones; delega recomendaciones | `edge`, `backend`, `data` |
 | `ingest-consumer` | Python 3.12, aio-pika, PyMongo | Consume la cola `interactions`, valida y persiste en MongoDB | `backend`, `data` |
 | `mongo` | `mongo:8.0` (imagen oficial) | Catálogo, reseñas, auditoría y estado del sistema | `data` |
 | `rabbitmq` | `rabbitmq:4-management` (imagen oficial) | Mensajería: ingesta de interacciones y eventos entre servicios | `backend` |
 | `cleaner` | Python | Agente de limpieza con LLM, checkpoints y registro de auditoría | `backend`, `data` |
-| `recsys` *(pendiente)* | Python | Índices en memoria y API de recomendaciones | `backend`, `data` |
+| `recsys` | Python 3.12, FastAPI, scikit-learn, SciPy | Construye índices híbridos en memoria al terminar la curación y sirve recomendaciones | `backend`, `data` |
 | `llm` | `llama.cpp` (imagen oficial) + Qwen2.5-1.5B-Instruct | Modelo de lenguaje local; el modelo viaja dentro de la imagen | `backend` |
 | `llm-service` | Python 3.12, FastAPI | Prompts, caché y concurrencia sobre `llm`: clasificación de rating, traducción y chat | `backend` |
 
@@ -97,12 +97,10 @@ flowchart TB
   llmsvc -->|"inferencia"| llm
   frontend -.-|"✗ sin ruta ni DNS"| mongo
 
-  classDef pending stroke-dasharray: 5 5
-  class recsys pending
   linkStyle 13 stroke:#d33,stroke-width:2px,stroke-dasharray:4 4
 ```
 
-Línea punteada: componentes o conexiones pendientes (hoy, `recsys`).
+La conexión a MongoDB solo existe en servicios que necesitan persistencia; el frontend pertenece únicamente a `edge` y no puede resolver ni alcanzar el host `mongo`.
 
 | Servicio | `edge` | `backend` (interna) | `data` (interna) |
 |---|:---:|:---:|:---:|
@@ -113,7 +111,7 @@ Línea punteada: componentes o conexiones pendientes (hoy, `recsys`).
 | `mongo` | | | ✔ |
 | `llm` | | ✔ | |
 | `cleaner` | | ✔ | ✔ |
-| `recsys` *(pendiente)* | | ✔ | ✔ |
+| `recsys` | | ✔ | ✔ |
 | `llm-service` | | ✔ | |
 
 **Por qué esta topología**
@@ -264,13 +262,15 @@ Los errores siempre son JSON `{ "error": "mensaje" }` con el código HTTP correc
 | `GET /api/genres` | Géneros disponibles |
 | `GET /api/status` | Fase del sistema (`curating`, `error`, `indexing`, `ready`) con paso, progreso, warnings y error de limpieza |
 | `POST /api/interactions` | Publica una valoración. `202` aceptada; `400` inválida; `503` sistema procesando datos o broker no disponible |
-| `GET /api/audit/summary` | Resumen de la última ejecución de limpieza: stats macro y eventos por tipo |
+| `GET /api/audit/summary?run_id=` | Resumen de la última ejecución (o de la ejecución indicada): stats macro y eventos por tipo |
 | `GET /api/audit/runs?page=&size=` | Ejecuciones de auditoría, con estado, fechas y stats |
 | `GET /api/audit/events?run_id=&type=&page=&size=` | Detalle antes/después por registro y campo, filtrable por ejecución y tipo |
+| `GET /api/recommendations?user_id=&limit=` | Recomendaciones personalizadas (el motor debe estar listo) |
+| `GET /api/movies/{id}/similar?limit=` | Películas similares precomputadas |
 
 Las respuestas paginadas tienen la forma `{ "items": [...], "page": n, "size": n, "total": n }`.
 
-> **PENDIENTE:** agregar `POST /api/translate` y `POST /api/chat` (proxy a `llm-service`; en el chat el gateway arma el contexto de la película desde MongoDB), `GET /api/recommendations` y `GET /api/movies/{id}/similar`.
+Las recomendaciones consultan un índice ya cargado en memoria. Durante la curación o la indexación inicial, el gateway responde `503` en vez de bloquear la exploración del catálogo.
 
 ## Agente de limpieza y uso del LLM
 
@@ -384,11 +384,19 @@ La corrida real generó **10.069 eventos** y estos contadores macro:
 | Ratings convertidos / imputados por LLM / fallidos | 873 / 1.872 / 258 |
 | Duración de la corrida | 77 min |
 
-La API de lectura está implementada en el gateway (`/api/audit/summary`, `/api/audit/runs` y `/api/audit/events`). La vista visual `/audit` queda pendiente y no está enlazada desde la navegación pública.
+La API de lectura está implementada en el gateway (`/api/audit/summary`, `/api/audit/runs` y `/api/audit/events`). La vista directa `/audit` presenta métricas macro de la ejecución seleccionada y una tabla paginada de eventos con comparativas antes/después, método y motivo; no aparece enlazada en la navegación pública.
 
 ## Motor de recomendaciones
 
-> **PENDIENTE:** estrategia algorítmica adoptada y por qué, cómo se precomputa (índices en memoria al arrancar, sin entrenar ni recorrer el catálogo en la petición), manejo del arranque en frío de usuarios sin historial, y latencia medida (objetivo: menos de 100 ms).
+Se implementó un **híbrido contenido + colaborativo**:
+
+- **Contenido:** TF-IDF sobre un *metadata soup* de géneros, directores, reparto, título y sinopsis. Se ponderan géneros y personas repitiéndolos en el documento; la similitud coseno produce vecinos por película.
+- **Colaborativo:** matriz película–usuario centrada por el promedio de cada usuario; se calcula similitud entre películas, atenuada para pares con pocas valoraciones compartidas.
+- **Ranking híbrido:** combina ambas señales y una calidad bayesiana basada en ratings de la comunidad y puntuación/votos de IMDb. Para cada usuario se precomputan recomendaciones a partir de sus películas mejor valoradas y afinidad por género; se excluyen títulos ya puntuados.
+
+Cuando Mongo informa que la limpieza terminó, `recsys` carga catálogo y reseñas, construye los índices fuera del loop HTTP y publica `recsys.status=ready`. Consume `data.cleaned` desde RabbitMQ; al reiniciar con datos ya saneados reconstruye el índice en memoria, pero no vuelve a ejecutar la limpieza. Las peticiones solo recuperan y serializan los primeros resultados de listas precalculadas: no entrenan modelos ni recorren el catálogo, por lo que su coste depende del `limit` y no del tamaño total del catálogo.
+
+Los usuarios sin historial reciben una lista de calidad global con diversidad de géneros. El servicio ofrece `/health` para liveness y `/ready` para readiness; los endpoints de recomendación devuelven `503` mientras el índice todavía se construye. El objetivo del proyecto es responder en menos de 100 ms; no se informa una medición de latencia representativa hasta validar el índice con el dataset completo.
 
 ## Integraciones con LLM en la interfaz
 
@@ -436,6 +444,7 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 ├── frontend/              # nginx + SPA (public/)
 ├── llm/                   # llama.cpp + modelo Qwen2.5-1.5B dentro de la imagen
 ├── llm-service/           # FastAPI: rating, traducción y chat sobre llm
+├── recsys/                # FastAPI: similitud híbrida y recomendaciones precalculadas
 └── docs/                  # enunciado del proyecto
 ```
 
@@ -446,7 +455,7 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 - La construcción de la imagen `llm` necesita acceso a `huggingface.co` y `ghcr.io`; si no hay red, falla el `build`.
 - Gateway, consumer y cleaner usan hoy el usuario administrador de MongoDB; queda pendiente un usuario de aplicación con permisos mínimos.
 - Mientras el agente de limpieza trabaja, el catálogo muestra los datos aún sin sanear (por diseño: la exploración nunca se bloquea).
-- Sin `recsys`, el sistema queda en fase `indexing`: el catálogo se puede explorar, pero las nuevas valoraciones siguen bloqueadas hasta que exista el recomendador. Es el único bloqueo funcional que resta del alcance actual.
-- La vista `/audit` no está implementada; sí lo están las rutas `/api/audit/*` que consumirá.
+- El índice de `recsys` se recalcula al iniciar el servicio; un reinicio caliente evita la limpieza, pero la construcción del índice de similitud sigue teniendo coste de arranque.
+- La estrategia del recomendador tiene objetivo de latencia menor a 100 ms; falta medirla con carga y el dataset completo antes de afirmar ese umbral.
 - La búsqueda por título recorre la colección (~150 ms con 20.000 películas); alcanza para este volumen y evita un índice de texto.
 - El contrato de `system_state`, auditoría y `data.cleaned` está documentado en este README; el enunciado del proyecto está en [`docs/ENUNCIADO_PROYECTO_FINAL_TADW_2026.pdf`](docs/ENUNCIADO_PROYECTO_FINAL_TADW_2026.pdf).
