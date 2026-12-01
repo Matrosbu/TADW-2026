@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import ConnectionFailure
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from audit import router as audit_router
 from catalog import router as catalog_router
 from messaging import RabbitPublisher
 from pipeline import router as pipeline_router, votes_allowed
@@ -40,6 +41,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(catalog_router)
 app.include_router(pipeline_router)
+app.include_router(audit_router)
 
 
 class Interaction(BaseModel):
