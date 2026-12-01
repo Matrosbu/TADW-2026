@@ -14,11 +14,12 @@ class LLMBadRequest(Exception):
 
 LLM_URL = os.getenv("LLM_URL", "http://llm:8080").rstrip("/")
 LLM_CONCURRENCY = int(os.getenv("LLM_CONCURRENCY", "2"))
+LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "300"))
 
 
 class LLMClient:
     def __init__(self) -> None:
-        self._client = httpx.AsyncClient(timeout=httpx.Timeout(60.0))
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(LLM_TIMEOUT))
         self._semaphore = asyncio.Semaphore(max(1, LLM_CONCURRENCY))
 
     async def close(self) -> None:
