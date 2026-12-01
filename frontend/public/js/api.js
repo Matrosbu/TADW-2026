@@ -47,3 +47,34 @@ export function getMovie(id, signal) {
 export function getMovieReviews(id, page, size = REVIEWS_PAGE_SIZE, signal) {
   return request(`/api/movies/${encodeURIComponent(id)}/reviews?page=${page}&size=${size}`, { signal });
 }
+
+export function getRecommendations(userId, limit = 12, signal) {
+  const search = new URLSearchParams({ limit: String(limit) });
+  if (userId) search.set("user_id", userId);
+  return request(`/api/recommendations?${search}`, { signal });
+}
+
+export function getSimilarMovies(id, limit = 12, signal) {
+  return request(`/api/movies/${encodeURIComponent(id)}/similar?limit=${limit}`, { signal });
+}
+
+export function getAuditSummary(runId, signal) {
+  const search = new URLSearchParams();
+  if (runId) search.set("run_id", runId);
+  const queryString = search.toString();
+  const query = queryString ? `?${queryString}` : "";
+  return request(`/api/audit/summary${query}`, { signal });
+}
+
+export function getAuditRuns(page = 1, size = 10, signal) {
+  return request(`/api/audit/runs?page=${page}&size=${size}`, { signal });
+}
+
+export function getAuditEvents(params = {}) {
+  const search = new URLSearchParams();
+  if (params.runId) search.set("run_id", params.runId);
+  if (params.type) search.set("type", params.type);
+  search.set("page", String(params.page || 1));
+  search.set("size", String(params.size || 10));
+  return request(`/api/audit/events?${search}`, { signal: params.signal });
+}

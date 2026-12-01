@@ -27,10 +27,29 @@ function setBannerMessage(container, status, readyMessage = false) {
   }
 
   container.hidden = false;
-  if (status.phase === "curating") {
+  if (status.phase === "error") {
+    const cleaningFailed = status.cleaning?.status === "failed";
+    const message = cleaningFailed
+      ? "La limpieza de datos falló."
+      : "Falló la preparación del motor de recomendaciones.";
+    container.append(el("span", "error-state", `${message} El catálogo sigue disponible para explorar, pero las nuevas valoraciones están bloqueadas.`));
+    const error = cleaningFailed ? status.cleaning?.error : status.recsys?.error;
+    if (typeof error === "string" && error) {
+      container.append(el("span", "", `Detalle: ${error}`));
+    }
+  } else if (status.phase === "curating") {
+    const stepLabels = {
+      dedupe_movies: "Deduplicando películas",
+      normalize_movies: "Normalizando películas",
+      clean_reviews: "Limpiando reseñas",
+      dedupe_votes: "Resolviendo votos duplicados",
+      waiting_llm: "Esperando al modelo de lenguaje",
+      impute_ratings: "Imputando ratings con el modelo de lenguaje",
+      finalize: "Finalizando",
+    };
     container.append(el("span", "", "Estamos limpiando y validando los datos del catálogo. Podés explorar el catálogo y leer reseñas; las recomendaciones y las nuevas valoraciones se habilitan al terminar."));
     if (typeof status.cleaning?.step === "string" && status.cleaning.step) {
-      container.append(el("span", "", `Paso: ${status.cleaning.step}`));
+      container.append(el("span", "", `Paso: ${stepLabels[status.cleaning.step] || status.cleaning.step}`));
     }
     const progress = status.cleaning?.progress;
     if (progress && Number.isInteger(progress.done) && progress.done >= 0 && Number.isInteger(progress.total) && progress.total > 0) {

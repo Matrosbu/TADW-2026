@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import httpx
-
 from fastapi import Request, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -14,11 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import ConnectionFailure
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from audit import router as audit_router
+from assistant import router as assistant_router
 from catalog import router as catalog_router
 from messaging import RabbitPublisher
 from pipeline import router as pipeline_router, votes_allowed
+from recommendations import router as recommendations_router
 from storage import MongoStorage
-from assistant import router as assistant_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,8 +41,13 @@ async def lifespan(app: FastAPI):
         base_url=os.getenv("LLM_SERVICE_URL", "http://llm-service:8000").rstrip("/"),
         timeout=httpx.Timeout(55.0, connect=5.0),
     )
+    app.state.recsys_client = httpx.AsyncClient(
+        base_url=os.getenv("RECSYS_URL", "http://recsys:8000"),
+        timeout=httpx.Timeout(3.0),
+    )
     yield
     await app.state.llm_service.aclose()
+    await app.state.recsys_client.aclose()
     await mongo.close()
     await publisher.close()
 
@@ -49,7 +55,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(catalog_router)
 app.include_router(pipeline_router)
+app.include_router(audit_router)
 app.include_router(assistant_router)
+app.include_router(recommendations_router)
 
 
 class Interaction(BaseModel):

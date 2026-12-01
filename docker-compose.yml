@@ -25,7 +25,7 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
     networks: [backend]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
       start_period: 120s
       interval: 10s
       retries: 10
@@ -42,12 +42,70 @@ services:
       MONGO_PASSWORD: ${MONGO_ROOT_PASSWORD:-dev_only_change_me}
       MONGO_DB: peliculas-proyectos
       LLM_SERVICE_URL: http://llm-service:8000
+      RECSYS_URL: http://recsys:8000
     networks: [edge, backend, data]
     depends_on:
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      recsys:
+        condition: service_healthy
+  cleaner:
+    build: ./cleaner
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_ROOT_USER:-flix_admin}
+      MONGO_PASSWORD: ${MONGO_ROOT_PASSWORD:-dev_only_change_me}
+      MONGO_DB: peliculas-proyectos
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-flix}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_only_change_me}
+      LLM_SERVICE_URL: http://llm-service:8000
+      CLEANER_VERSION: "1"
+      CLEANER_LLM_TIMEOUT: "900"
+      CLEANER_LLM_BATCH_SIZE: "25"
+    networks: [backend, data]
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure:3
+  recsys:
+    build: ./recsys
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_ROOT_USER:-flix_admin}
+      MONGO_PASSWORD: ${MONGO_ROOT_PASSWORD:-dev_only_change_me}
+      MONGO_DB: peliculas-proyectos
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-flix}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-dev_only_change_me}
+      RECSYS_NEIGHBORS: "40"
+      RECSYS_USER_RECS: "100"
+      RECSYS_MAX_PLOT_CHARS: "1200"
+    networks: [backend, data]
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
   ingest-consumer:
     build: ./ingest-consumer
     environment:
