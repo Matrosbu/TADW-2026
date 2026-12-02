@@ -48,6 +48,22 @@ export function getMovieReviews(id, page, size = REVIEWS_PAGE_SIZE, signal) {
   return request(`/api/movies/${encodeURIComponent(id)}/reviews?page=${page}&size=${size}`, { signal });
 }
 
+export function translateText(text, target = "es", signal) {
+  return request("/api/translate", {
+    method: "POST",
+    body: { text, target },
+    signal,
+  });
+}
+
+export function chatWithMovie(movieId, message, history, signal) {
+  return request("/api/chat", {
+    method: "POST",
+    body: { movie_id: movieId, message, history },
+    signal,
+  });
+}
+
 export function getRecommendations(userId, limit = 12, signal) {
   const search = new URLSearchParams({ limit: String(limit) });
   if (userId) search.set("user_id", userId);

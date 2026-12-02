@@ -1,7 +1,9 @@
 import { REVIEWS_PAGE_SIZE, getMovie, getMovieReviews } from "../api.js";
 import { el, clear, poster, errorView } from "../dom.js";
 import { createReviewForm } from "../components/review-form.js";
+import { createMovieChat } from "../components/movie-chat.js";
 import { createSimilarMovies } from "../components/recommendations.js";
+import { createTranslationControl } from "../components/translation.js";
 
 function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
@@ -68,7 +70,8 @@ export async function renderMovie(app, id) {
         const synopsis = typeof movie.fullplot === "string" && movie.fullplot.trim() ? movie.fullplot : movie.plot;
         if (typeof synopsis === "string" && synopsis.trim()) {
           info.append(el("h2", "section-heading", "Sinopsis"));
-          info.append(el("p", "synopsis", synopsis));
+          const synopsisText = el("p", "synopsis", synopsis);
+          info.append(synopsisText, createTranslationControl(synopsisText, synopsis));
         }
       }
 
@@ -86,7 +89,7 @@ export async function renderMovie(app, id) {
       }
 
       detail.append(info);
-      section.append(detail, createSimilarMovies(id));
+      section.append(detail, createMovieChat(id), createSimilarMovies(id));
 
       const reviewsLoader = await renderReviews(section, id);
       section.insertBefore(createReviewForm(id, async (userId, comment) => {
@@ -156,7 +159,10 @@ export async function renderMovie(app, id) {
 
             const date = formatDate(review.date);
             if (date) article.append(el("time", "review-date", date));
-            if (typeof review.comment === "string" && review.comment.trim()) article.append(el("p", "review-comment", review.comment));
+            if (typeof review.comment === "string" && review.comment.trim()) {
+              const comment = el("p", "review-comment", review.comment);
+              article.append(comment, createTranslationControl(comment, review.comment));
+            }
             list.append(article);
           });
         }
