@@ -1,10 +1,8 @@
 # Integraciones con LLM en la interfaz
 
-## Integraciones con LLM en la interfaz
-
 El modelo (`llm`) y el servicio que lo expone (`llm-service`) corren dentro de la red `backend`; el navegador solo habla con el gateway. No hay clave de API que proteger porque no se usa ningún servicio externo.
 
-### Servicio `llm-service`
+## Servicio `llm-service`
 
 API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los prompts, la caché y la concurrencia, de modo que ningún otro servicio construye prompts por su cuenta.
 
@@ -15,7 +13,7 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 | `POST /rating` | Infiere el rating (1–5) de un comentario. Con `"explain": true` devuelve `{rating, reason}`; `rating: 0` indica información insuficiente. Caché LRU en memoria (5.000 textos) |
 | `POST /rating/batch` | Hasta 50 comentarios; acepta `explain` y el error de un elemento no falla el lote. Lo usa el `cleaner` en lotes de 25 |
 | `POST /translate` | Traduce un texto (hasta 800 caracteres) al español o al inglés |
-| `POST /chat` | Asistente cinéfilo; recibe la película como contexto |
+| `POST /chat` | Asistente cinéfilo; recibe la película o un contexto resumido del catálogo |
 
 - **Errores:** `400` validación, `502` el modelo rechazó la solicitud, respondió algo no interpretable o indicó información insuficiente, `503` modelo no disponible, con `Retry-After`. El modo `explain` tolera respuestas con formato imperfecto: si no hay `rating|justificación`, toma el primer dígito `0–5` y usa una justificación genérica.
 - **Concurrencia:** dos llamadas simultáneas al modelo (las ranuras de `llm`); el resto espera.
@@ -23,4 +21,8 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 - **Privacidad:** no se registra el contenido de comentarios ni de mensajes.
 - **Calidad observada de la traducción:** correcta pero a veces poco natural (por ejemplo, «Un masterclass en la moderna cinematografía»): es el límite de un modelo de 1,5B.
 
-> **PENDIENTE:** integrar traducción de sinopsis/reseñas y chat sobre la película en la interfaz.
+## Integración en el frontend
+
+- **Traducción:** `frontend/public/js/components/translation.js` agrega un botón “Traducir” en sinopsis y reseñas de la ficha. El texto original se conserva y se puede alternar con “Ver original”. Si el texto supera 800 caracteres, se traduce el comienzo y se indica que la traducción es parcial.
+- **Chat cinéfilo:** `frontend/public/js/components/chat.js` agrega un panel de chat en el catálogo y en la ficha. En la ficha envía `movie_id` para responder con contexto de esa película; en el catálogo envía solo el mensaje y el gateway arma un contexto resumido a partir del catálogo.
+- **UX ante demoras/fallos:** ambos componentes muestran estado de espera, manejan `503` y cancelan la petición si el usuario navega a otra vista. El contenido del LLM se renderiza con `textContent` (nunca `innerHTML`).

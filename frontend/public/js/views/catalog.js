@@ -1,6 +1,7 @@
 import { CATALOG_PAGE_SIZE, getGenres, getMovies } from "../api.js";
 import { el, clear, movieGrid, loadingSkeletons, errorView } from "../dom.js";
 import { createRecommendations } from "../components/recommendations.js";
+import { createChat } from "../components/chat.js";
 
 export async function renderCatalog(app) {
   document.title = "Catálogo · DCIC-Flix26";
@@ -26,7 +27,7 @@ export async function renderCatalog(app) {
 
   controls.append(search, select);
   const results = el("div", "catalog-results");
-  section.append(heading, controls, createRecommendations(), results);
+  section.append(heading, controls, createRecommendations(), createChat({}), results);
   app.append(section);
 
   let availableGenres = [];
