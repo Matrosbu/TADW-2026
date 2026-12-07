@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timezone
 
@@ -46,6 +47,11 @@ class MongoStorage:
                 )
                 await self.client.admin.command("ping")
                 self.db = self.client[self.settings.mongo_db]
+                await self.db.reviews.create_index(
+                    "interaction_id",
+                    unique=True,
+                    partialFilterExpression={"interaction_id": {"$exists": True}},
+                )
                 logger.info("conexión a MongoDB establecida")
                 return
             except PyMongoError:
@@ -77,3 +83,16 @@ class MongoStorage:
     async def load_reviews(self) -> list:
         filtro = {"rating": {"$in": [1, 2, 3, 4, 5]}}
         return await self.db.reviews.find(filtro, REVIEW_FIELDS).to_list(length=None)
+
+    async def interaction_revision(self) -> str:
+        digest = hashlib.sha256()
+        cursor = self.db.reviews.find(
+            {"interaction_id": {"$exists": True}},
+            {"_id": 0, "interaction_id": 1},
+        ).sort("interaction_id", 1)
+        async for review in cursor:
+            interaction_id = review.get("interaction_id")
+            if isinstance(interaction_id, str):
+                digest.update(interaction_id.encode("utf-8"))
+                digest.update(b"\0")
+        return digest.hexdigest()

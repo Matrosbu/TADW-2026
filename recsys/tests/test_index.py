@@ -64,3 +64,17 @@ def test_user_without_history_gets_diverse_fallback():
 
     assert recommendations
     assert len({genre for movie in recommendations for genre in movie["genres"]}) > 1
+
+
+def test_snapshot_round_trip_preserves_recommendations():
+    movies = catalog()
+    reviews = [
+        {"movie_id": movies[0]["_id"], "user_id": "usr_0001", "rating": 5},
+        {"movie_id": movies[1]["_id"], "user_id": "usr_0001", "rating": 1},
+    ]
+    index = Index(movies, reviews, settings())
+
+    restored = Index.from_snapshot(index.to_snapshot())
+
+    assert restored.recommend("usr_0001", 10) == index.recommend("usr_0001", 10)
+    assert restored.similar_movies(movies[0]["_id"], 10) == index.similar_movies(movies[0]["_id"], 10)

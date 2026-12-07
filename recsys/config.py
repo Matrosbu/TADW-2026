@@ -24,6 +24,7 @@ class Settings:
     neighbors: int = _env_int("RECSYS_NEIGHBORS", 40)
     user_recommendations: int = _env_int("RECSYS_USER_RECS", 100)
     max_plot_chars: int = _env_int("RECSYS_MAX_PLOT_CHARS", 1200)
+    cache_path: str = os.getenv("RECSYS_CACHE_PATH", "/var/lib/recsys/index.json.gz")
     log_level: str = os.getenv("RECSYS_LOG_LEVEL", "INFO")
 
     @classmethod

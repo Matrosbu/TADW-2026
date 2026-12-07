@@ -89,6 +89,9 @@ services:
       RECSYS_NEIGHBORS: "40"
       RECSYS_USER_RECS: "100"
       RECSYS_MAX_PLOT_CHARS: "1200"
+      RECSYS_CACHE_PATH: /var/lib/recsys/index.json.gz
+    volumes:
+      - recsys_index_data:/var/lib/recsys
     networks: [backend, data]
     depends_on:
       mongo:
@@ -168,3 +171,4 @@ networks:
 volumes:
   mongo_data:
   rabbitmq_data:
+  recsys_index_data:

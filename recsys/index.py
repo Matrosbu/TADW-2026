@@ -268,6 +268,71 @@ class Index:
             "method": "hybrid_content_collaborative",
         }
 
+    def to_snapshot(self) -> dict:
+        return {
+            "movies": self.movies,
+            "neighbors": self.neighbors,
+            "user_recs": self.user_recs,
+            "fallback": self.fallback,
+            "stats": self.stats,
+        }
+
+    @classmethod
+    def from_snapshot(cls, snapshot: dict) -> "Index":
+        if not isinstance(snapshot, dict):
+            raise ValueError("el snapshot del índice debe ser un objeto")
+
+        movies = snapshot.get("movies")
+        neighbors = snapshot.get("neighbors")
+        user_recs = snapshot.get("user_recs")
+        fallback = snapshot.get("fallback")
+        stats = snapshot.get("stats")
+        if not all(isinstance(value, dict) for value in (movies, neighbors, user_recs, stats)):
+            raise ValueError("el snapshot del índice no tiene mapas válidos")
+        if not isinstance(fallback, list):
+            raise ValueError("el snapshot del índice no tiene una lista de fallback válida")
+        if not all(isinstance(movie_id, str) and isinstance(movie, dict) for movie_id, movie in movies.items()):
+            raise ValueError("el snapshot del índice contiene películas inválidas")
+
+        def restore_pairs(pairs: list) -> list:
+            if not isinstance(pairs, (list, tuple)):
+                raise ValueError("el snapshot del índice contiene listas de rankings inválidas")
+            restored = []
+            for pair in pairs:
+                if (
+                    not isinstance(pair, (list, tuple))
+                    or len(pair) != 2
+                    or pair[0] not in movies
+                    or not isinstance(pair[1], (int, float))
+                    or isinstance(pair[1], bool)
+                    or not math.isfinite(pair[1])
+                ):
+                    raise ValueError("el snapshot del índice contiene un ranking inválido")
+                restored.append((pair[0], float(pair[1])))
+            return restored
+
+        def restore_rankings(rankings: dict, movie_keys: bool) -> dict:
+            if not isinstance(rankings, dict):
+                raise ValueError("el snapshot del índice contiene rankings inválidos")
+            restored = {}
+            for movie_id, pairs in rankings.items():
+                if not isinstance(movie_id, str) or (movie_keys and movie_id not in movies):
+                    raise ValueError("el snapshot del índice contiene una clave de ranking inválida")
+                restored[movie_id] = restore_pairs(pairs)
+            return restored
+
+        neighbors = restore_rankings(neighbors, movie_keys=True)
+        user_recs = restore_rankings(user_recs, movie_keys=False)
+        fallback = restore_pairs(fallback)
+
+        index = cls.__new__(cls)
+        index.movies = movies
+        index.neighbors = neighbors
+        index.user_recs = user_recs
+        index.fallback = fallback
+        index.stats = stats
+        return index
+
     def _public(self, movie_id: str, score: float) -> dict:
         item = dict(self.movies[movie_id])
         item["score"] = round(float(score), 3)

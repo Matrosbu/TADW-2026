@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Query, Request
 
+from cache import cache_key, load_index, save_index
 from config import Settings
 from index import Index
 from messaging import CleanedConsumer
@@ -32,13 +33,27 @@ async def _build_index(app: FastAPI) -> bool:
     await app.state.storage.set_recsys(status="building", run_id=run_id, error=None)
     app.state.index = None
     app.state.indexed_run_id = None
-    logger.info("construyendo índices para run_id=%s", run_id)
     try:
-        catalog, reviews = await asyncio.gather(
-            app.state.storage.load_catalog(),
-            app.state.storage.load_reviews(),
+        key = cache_key(
+            app.state.settings,
+            run_id,
+            await app.state.storage.interaction_revision(),
         )
-        index = await asyncio.to_thread(Index, catalog, reviews, app.state.settings)
+        index = await asyncio.to_thread(load_index, app.state.settings.cache_path, key)
+        cache_hit = index is not None
+        if cache_hit:
+            logger.info("snapshot de recomendaciones cargado para run_id=%s", run_id)
+        else:
+            logger.info("construyendo índices para run_id=%s", run_id)
+            catalog, reviews = await asyncio.gather(
+                app.state.storage.load_catalog(),
+                app.state.storage.load_reviews(),
+            )
+            index = await asyncio.to_thread(Index, catalog, reviews, app.state.settings)
+            try:
+                await asyncio.to_thread(save_index, app.state.settings.cache_path, key, index)
+            except (OSError, TypeError, ValueError):
+                logger.exception("no se pudo guardar el snapshot de recomendaciones")
     except Exception as exc:
         await app.state.storage.set_recsys(
             status="failed",
@@ -48,15 +63,20 @@ async def _build_index(app: FastAPI) -> bool:
         logger.exception("falló la construcción de índices run_id=%s", run_id)
         raise
 
-    await app.state.storage.set_recsys(
-        status="ready",
-        run_id=run_id,
-        error=None,
-        stats=index.stats,
-    )
     app.state.index = index
     app.state.indexed_run_id = run_id
-    logger.info("índices listos: %s", index.stats)
+    try:
+        await app.state.storage.set_recsys(
+            status="ready",
+            run_id=run_id,
+            error=None,
+            stats={**index.stats, "cache_hit": cache_hit},
+        )
+    except Exception:
+        app.state.index = None
+        app.state.indexed_run_id = None
+        raise
+    logger.info("índices listos: %s cache_hit=%s", index.stats, cache_hit)
     return True
 
 
