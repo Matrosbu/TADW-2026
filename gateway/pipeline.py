@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import time
 
 from fastapi import APIRouter, Request
 from pymongo.errors import ConnectionFailure
@@ -6,6 +8,23 @@ from pymongo.errors import ConnectionFailure
 router = APIRouter(prefix="/api")
 logger = logging.getLogger("gateway")
 last_known_phase = None
+STATUS_CACHE_TTL_SECONDS = 0.02
+_cached_phase = None
+_cached_phase_at = 0.0
+_status_lock = asyncio.Lock()
+
+
+def _remember_phase(phase: str) -> None:
+    global _cached_phase, _cached_phase_at
+    _cached_phase = phase
+    _cached_phase_at = time.monotonic()
+
+
+def _has_fresh_phase() -> bool:
+    return (
+        _cached_phase is not None
+        and time.monotonic() - _cached_phase_at < STATUS_CACHE_TTL_SECONDS
+    )
 
 
 async def get_status(db):
@@ -56,6 +75,7 @@ async def get_status(db):
     warnings = cleaning.get("warnings") if isinstance(cleaning.get("warnings"), list) else []
 
     last_known_phase = phase
+    _remember_phase(phase)
     return {
         "phase": phase,
         "cleaning": {
@@ -70,9 +90,17 @@ async def get_status(db):
 
 
 async def votes_allowed(db):
+    global last_known_phase
+    if _has_fresh_phase():
+        return _cached_phase == "ready"
+
     try:
-        status = await get_status(db)
-        return status["phase"] == "ready"
+        async with _status_lock:
+            if _has_fresh_phase():
+                return _cached_phase == "ready"
+            status = await get_status(db)
+            last_known_phase = status["phase"]
+            return last_known_phase == "ready"
     except ConnectionFailure:
         logger.warning("Mongo no disponible al consultar el estado de votación")
         return last_known_phase == "ready"
