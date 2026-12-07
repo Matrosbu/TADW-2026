@@ -15,7 +15,7 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 > **Primera construcción:** el servicio `llm` descarga el modelo (1,1 GB) y su imagen base al hacer `build`: tarda entre 3 y 9 minutos según la conexión. Las construcciones siguientes usan la caché de capas. Hace falta acceso a `huggingface.co` y `ghcr.io` solo durante el `build`; en ejecución ningún servicio necesita internet.
 
 - **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos). El modelo de lenguaje tarda entre 30 y 100 segundos en cargarse, y hasta unos 3 minutos si la máquina está muy cargada. La limpieza determinística tarda ~23 s; la imputación con el modelo real insumió ~77 min en la máquina de desarrollo (842 comentarios, inferencia en CPU). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](./architecture.md#arranque-en-frío-vs-caliente)).
-- **Reinicios (calientes):** `docker compose up` reutiliza los volúmenes de MongoDB y RabbitMQ; el dataset no se vuelve a importar.
+- **Reinicios (calientes):** `docker compose up` reutiliza los volúmenes de MongoDB y RabbitMQ, además del snapshot persistente del índice de recomendaciones. `recsys` lo carga si coincide la ejecución de limpieza, la configuración del recomendador y la revisión de interacciones; si falta o no coincide, reconstruye el índice y reemplaza el snapshot de forma atómica.
 - **Empezar de cero:** `docker compose down -v` elimina los volúmenes y el siguiente arranque vuelve a ser en frío.
 - **Configuración:** los valores de desarrollo están como defaults en `docker-compose.yml` para que el sistema arranque sin configurar nada. Se pueden sobrescribir con un archivo `.env` (ver `.env.example`).
 
@@ -28,7 +28,7 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 - La construcción de la imagen `llm` necesita acceso a `huggingface.co` y `ghcr.io`; si no hay red, falla el `build`.
 - Gateway, consumer y cleaner usan hoy el usuario administrador de MongoDB; queda pendiente un usuario de aplicación con permisos mínimos.
 - Mientras el agente de limpieza trabaja, el catálogo muestra los datos aún sin sanear (por diseño: la exploración nunca se bloquea).
-- El índice de `recsys` se recalcula al iniciar el servicio; un reinicio caliente evita la limpieza, pero la construcción del índice de similitud sigue teniendo coste de arranque.
+- El snapshot de `recsys` se conserva en el volumen `recsys_index_data`; se invalida al cambiar las interacciones persistidas o la versión/configuración del recomendador. Si la caché es ilegible, el servicio registra el error y reconstruye el índice.
 - La estrategia del recomendador tiene objetivo de latencia menor a 100 ms; falta medirla con carga y el dataset completo antes de afirmar ese umbral.
 - La búsqueda por título recorre la colección (~150 ms con 20.000 películas); alcanza para este volumen y evita un índice de texto.
 - El contrato de `system_state`, auditoría y `data.cleaned` está documentado en [Arquitectura y ciclo de vida](./architecture.md); el [enunciado del proyecto](./ENUNCIADO_PROYECTO_FINAL_TADW_2026.pdf) está disponible en esta carpeta.
