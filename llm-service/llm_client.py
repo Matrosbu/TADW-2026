@@ -25,12 +25,20 @@ class LLMClient:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def chat(self, messages: list[dict], max_tokens: int, temperature: float) -> str:
+    async def chat(
+        self,
+        messages: list[dict],
+        max_tokens: int,
+        temperature: float,
+        response_format: dict[str, str] | None = None,
+    ) -> str:
         payload = {
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
 
         async with self._semaphore:
             try:
