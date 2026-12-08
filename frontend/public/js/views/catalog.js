@@ -17,6 +17,8 @@ export async function renderCatalog(app) {
   const allGenres = el("option", "", "Todos los géneros");
   allGenres.value = "";
   select.append(allGenres);
+  const genreError = el("p", "error-state");
+  genreError.hidden = true;
 
   const params = new URLSearchParams(window.location.search);
   let q = params.get("q") || "";
@@ -27,28 +29,10 @@ export async function renderCatalog(app) {
 
   controls.append(search, select);
   const results = el("div", "catalog-results");
-  section.append(heading, controls, createRecommendations(), createChat({}), results);
+  section.append(heading, controls, genreError, createRecommendations(), createChat({}), results);
   app.append(section);
 
   let availableGenres = [];
-  try {
-    const genreData = await getGenres();
-    if (Array.isArray(genreData.items)) {
-      availableGenres = genreData.items.filter((item) => typeof item === "string" && item.trim());
-      availableGenres.sort((a, b) => a.trim().localeCompare(b.trim(), "es"));
-      availableGenres.forEach((item) => {
-        const option = el("option", "", item.trim());
-        option.value = item;
-        select.append(option);
-      });
-    }
-  } catch {
-  }
-
-  if (genre && !availableGenres.includes(genre)) {
-    genre = "";
-  }
-  select.value = genre;
 
   function updateUrl() {
     const next = new URL(window.location.href);
@@ -139,5 +123,33 @@ export async function renderCatalog(app) {
     }
   }
 
-  await load();
+  async function loadGenres() {
+    try {
+      const genreData = await getGenres();
+      if (!Array.isArray(genreData.items)) throw new Error("Respuesta inválida al cargar los géneros");
+
+      availableGenres = genreData.items.filter((item) => typeof item === "string" && item.trim());
+      availableGenres.sort((a, b) => a.trim().localeCompare(b.trim(), "es"));
+      availableGenres.forEach((item) => {
+        const option = el("option", "", item.trim());
+        option.value = item;
+        select.append(option);
+      });
+
+      if (genre && !availableGenres.includes(genre)) {
+        genre = "";
+        updateUrl();
+        load();
+      }
+      select.value = genre;
+      genreError.hidden = true;
+      genreError.textContent = "";
+    } catch {
+      genreError.textContent = "No se pudieron cargar los géneros. El catálogo sigue disponible; recargá para volver a intentar.";
+      genreError.hidden = false;
+    }
+  }
+
+  load();
+  loadGenres();
 }
