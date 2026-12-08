@@ -26,7 +26,7 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 
 ## Guía de documentación
 
-Esta carpeta reúne la documentación técnica del proyecto, organizada por responsabilidad para consultar y mantener cada tema por separado. El [README de la raíz](../README.md) ofrece una presentación breve, instrucciones de inicio y acceso a esta guía.
+Esta carpeta reúne la documentación técnica detallada del proyecto, organizada por responsabilidad para consultar y mantener cada tema por separado. El [README de la raíz](../README.md) resume la arquitectura, el ciclo de vida, la curación, la auditoría, las recomendaciones y las integraciones con LLM requeridas por el enunciado, y enlaza esta guía para profundizar en cada tema.
 
 | Documento | Contenido |
 |---|---|
