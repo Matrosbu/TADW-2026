@@ -14,9 +14,9 @@ Abrir <http://localhost:8080>. Es el único puerto publicado.
 
 ## Versión de la interfaz
 
-El footer muestra `v1.0.0`, primera versión estable asignada al producto según las funciones presentes en el historial. Al preparar una actualización coordinada, actualizar el número en `frontend/public/index.html` y reconstruir la pila con `docker compose up -d --build`.
+El footer muestra `v1.0.1`; `v1.0.0` fue la primera versión estable asignada al producto según las funciones presentes en el historial. Al preparar una actualización coordinada, actualizar el número en `frontend/public/index.html` y reconstruir la pila con `docker compose up -d --build`.
 
-Se sigue SemVer: cambios correctivos incrementan el último número (`1.0.1`), funciones compatibles incrementan el número del medio (`1.1.0`) y cambios incompatibles incrementan el primero (`2.0.0`). El número se sirve desde la imagen `frontend`: por sí solo confirma qué versión de la interfaz está cargada, no inspecciona ni verifica individualmente los demás contenedores.
+Se sigue SemVer: cambios correctivos incrementan el último número (por ejemplo, `1.0.1` a `1.0.2`), funciones compatibles incrementan el número del medio (`1.1.0`) y cambios incompatibles incrementan el primero (`2.0.0`). El número se sirve desde la imagen `frontend`: por sí solo confirma qué versión de la interfaz está cargada, no inspecciona ni verifica individualmente los demás contenedores.
 
 > **Primera construcción:** el servicio `llm` descarga el modelo (1,1 GB) y su imagen base al hacer `build`: tarda entre 3 y 9 minutos según la conexión. Las construcciones siguientes usan la caché de capas. Hace falta acceso a `huggingface.co` y `ghcr.io` solo durante el `build`; en ejecución ningún servicio necesita internet.
 

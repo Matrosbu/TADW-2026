@@ -151,12 +151,16 @@ function createSection(title, loadItems, currentKey, useCarousel = false) {
   document.addEventListener("systemstatus", updateStatus);
   document.addEventListener("userchange", updateUser);
 
+  let wasConnected = section.isConnected;
   const observer = new MutationObserver(() => {
     if (!section.isConnected) {
       cancel();
       document.removeEventListener("systemstatus", updateStatus);
       document.removeEventListener("userchange", updateUser);
       observer.disconnect();
+    } else if (!wasConnected) {
+      wasConnected = true;
+      updateStatus();
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
