@@ -9,6 +9,7 @@ export async function renderCatalog(app) {
 
   const section = el("section", "catalog-view");
   const heading = el("h1", "page-heading", "Catálogo");
+  const filterHeading = el("h2", "catalog-filter-heading");
   const controls = el("div", "catalog-controls");
   const search = el("input", "search-input");
   search.type = "search";
@@ -29,7 +30,7 @@ export async function renderCatalog(app) {
 
   controls.append(search, select);
   const results = el("div", "catalog-results");
-  section.append(heading, controls, genreError, createRecommendations(), createChat({}), results);
+  section.append(heading, controls, filterHeading, genreError, createRecommendations(), createChat({}), results);
   app.append(section);
 
   let availableGenres = [];
@@ -43,6 +44,14 @@ export async function renderCatalog(app) {
     window.history.replaceState({}, "", `${next.pathname}${next.search}`);
   }
 
+  function updateFilterHeading() {
+    const activeFilters = [];
+    if (q) activeFilters.push(`Búsqueda: “${q}”`);
+    if (genre) activeFilters.push(`Género: ${genre}`);
+    filterHeading.textContent = activeFilters.join(" · ");
+    filterHeading.hidden = activeFilters.length === 0;
+  }
+
   let timer;
   let loadController;
   let loadSequence = 0;
@@ -53,6 +62,7 @@ export async function renderCatalog(app) {
       q = search.value;
       page = 1;
       updateUrl();
+      updateFilterHeading();
       load();
     }, 300);
   });
@@ -60,6 +70,7 @@ export async function renderCatalog(app) {
     genre = select.value;
     page = 1;
     updateUrl();
+    updateFilterHeading();
     load();
   });
 
@@ -138,7 +149,9 @@ export async function renderCatalog(app) {
 
       if (genre && !availableGenres.includes(genre)) {
         genre = "";
+        select.value = "";
         updateUrl();
+        updateFilterHeading();
         load();
       }
       select.value = genre;
@@ -150,6 +163,7 @@ export async function renderCatalog(app) {
     }
   }
 
+  updateFilterHeading();
   load();
   loadGenres();
 }
