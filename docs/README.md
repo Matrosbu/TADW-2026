@@ -21,7 +21,7 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | API de auditoría `/api/audit/*` | Implementado |
 | Vista `/audit` | Implementada |
 | Motor híbrido (`recsys`) con índices precomputados | Implementado |
-| Traducción / chat con LLM en la interfaz | Pendiente |
+| Traducción / chat con LLM en la interfaz | Implementado |
 
 
 ## Guía de documentación

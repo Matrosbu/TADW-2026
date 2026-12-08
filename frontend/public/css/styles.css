@@ -18,8 +18,8 @@
 body { margin: 0; min-width: 0; background: var(--bg); }
 img { max-width: 100%; display: block; }
 a { color: inherit; }
-button, input, select { font: inherit; }
-button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+button, input, select, textarea { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .site-header, .site-footer { max-width: 1200px; margin: 0 auto; padding: 20px var(--space); }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); }
 .site-footer { color: var(--muted); text-align: center; }
@@ -60,6 +60,24 @@ main { max-width: 1200px; min-height: calc(100vh - 150px); margin: 0 auto; paddi
 .imdb-rating { color: var(--accent); font-weight: 800; }
 .section-heading { margin: 22px 0 8px; font-size: 1.1rem; }
 .synopsis, .detail-text { color: #dedde2; line-height: 1.65; }
+.translation-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.translation-button { border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--accent); padding: 6px 12px; cursor: pointer; }
+.translation-button:hover:not(:disabled) { border-color: var(--accent); }
+.translation-button:disabled { opacity: .55; cursor: wait; }
+.translation-status, .chat-intro, .chat-status, .chat-pending { color: var(--muted); }
+.movie-chat { margin: 32px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 16px; }
+.chat-intro { margin: 6px 0 16px; }
+.chat-messages { display: grid; gap: 10px; max-height: 420px; overflow-y: auto; margin: 12px 0; }
+.chat-message { max-width: min(85%, 720px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 10px 12px; }
+.chat-message-user { justify-self: end; border-color: var(--accent); }
+.chat-message-assistant { justify-self: start; }
+.chat-message-role { color: var(--accent); }
+.chat-message-content { margin: 5px 0 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-form { display: grid; gap: 10px; }
+.chat-input { width: 100%; max-width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); padding: 10px; }
+.chat-form .button { justify-self: start; }
+.chat-status { min-height: 1.25em; }
+.chat-status:not(:empty) { color: var(--danger); }
 .reviews-section { margin-top: 36px; }
 .reviews-list { display: grid; gap: 12px; }
 .review-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 16px; }

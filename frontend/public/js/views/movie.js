@@ -1,6 +1,7 @@
 import { REVIEWS_PAGE_SIZE, getMovie, getMovieReviews } from "../api.js";
 import { el, clear, poster, errorView } from "../dom.js";
 import { createReviewForm } from "../components/review-form.js";
+import { createMovieChat } from "../components/movie-chat.js";
 import { createSimilarMovies } from "../components/recommendations.js";
 import { createTranslatableText } from "../components/translation.js";
 import { createChat } from "../components/chat.js";
@@ -70,7 +71,12 @@ export async function renderMovie(app, id) {
         const synopsis = typeof movie.fullplot === "string" && movie.fullplot.trim() ? movie.fullplot : movie.plot;
         if (typeof synopsis === "string" && synopsis.trim()) {
           info.append(el("h2", "section-heading", "Sinopsis"));
+<<<<<<< HEAD
           info.append(createTranslatableText(synopsis, { className: "synopsis" }));
+=======
+          const synopsisText = el("p", "synopsis", synopsis);
+          info.append(synopsisText, createTranslationControl(synopsisText, synopsis));
+>>>>>>> chatLLM
         }
       }
 
@@ -88,11 +94,15 @@ export async function renderMovie(app, id) {
       }
 
       detail.append(info);
+<<<<<<< HEAD
       section.append(
         detail,
         createSimilarMovies(id),
         createChat({ movieId: id, title: typeof movie.title === "string" ? movie.title : "" }),
       );
+=======
+      section.append(detail, createMovieChat(id), createSimilarMovies(id));
+>>>>>>> chatLLM
 
       const reviewsLoader = await renderReviews(section, id);
       section.insertBefore(createReviewForm(id, async (userId, comment) => {
@@ -163,7 +173,12 @@ export async function renderMovie(app, id) {
             const date = formatDate(review.date);
             if (date) article.append(el("time", "review-date", date));
             if (typeof review.comment === "string" && review.comment.trim()) {
+<<<<<<< HEAD
               article.append(createTranslatableText(review.comment, { className: "review-comment" }));
+=======
+              const comment = el("p", "review-comment", review.comment);
+              article.append(comment, createTranslationControl(comment, review.comment));
+>>>>>>> chatLLM
             }
             list.append(article);
           });

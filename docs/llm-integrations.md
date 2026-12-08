@@ -26,3 +26,18 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 - **Traducción:** `frontend/public/js/components/translation.js` agrega un botón “Traducir” en sinopsis y reseñas de la ficha. El texto original se conserva y se puede alternar con “Ver original”. Si el texto supera 800 caracteres, se traduce el comienzo y se indica que la traducción es parcial.
 - **Chat cinéfilo:** `frontend/public/js/components/chat.js` agrega un panel de chat en el catálogo y en la ficha. En la ficha envía `movie_id` para responder con contexto de esa película; en el catálogo envía solo el mensaje y el gateway arma un contexto resumido a partir del catálogo.
 - **UX ante demoras/fallos:** ambos componentes muestran estado de espera, manejan `503` y cancelan la petición si el usuario navega a otra vista. El contenido del LLM se renderiza con `textContent` (nunca `innerHTML`).
+## Uso desde el frontend
+
+Las funciones están disponibles en la ficha de cada película. El navegador solo consume las rutas públicas del gateway; el contexto de la película para el chat lo recupera el gateway desde MongoDB.
+
+### Traducción de sinopsis y reseñas
+
+Cada sinopsis y reseña tiene un control **Traducir al español** bajo demanda. Una vez traducido, el usuario puede alternar entre la traducción y el texto original; la traducción se conserva mientras la ficha permanezca abierta. Si hay un error, el texto original no se modifica y el control permite volver a intentarlo.
+
+`llm-service` acepta hasta 800 caracteres por solicitud. El frontend normaliza y divide los textos más largos en fragmentos de hasta ese límite, los traduce secuencialmente y combina el resultado. No se envían traducciones automáticamente al abrir una película ni al cargar reseñas.
+
+### Chat contextual por película
+
+La ficha incorpora un asistente cinéfilo. Cada pregunta se envía al gateway con el `movie_id` de la ficha y hasta los últimos seis mensajes de la conversación; el gateway obtiene los datos de la película desde MongoDB y los usa como contexto. El texto se limita a 500 caracteres, se muestra un estado mientras se espera la respuesta y los errores se informan en la interfaz para permitir otro intento.
+
+El historial vive solo en la ficha abierta: al navegar a otra página se descarta y cualquier solicitud de chat en curso se cancela desde el navegador. Las respuestas y traducciones se insertan como texto, no como HTML.
