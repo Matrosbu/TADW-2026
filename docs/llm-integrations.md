@@ -13,18 +13,19 @@ API interna (`http://llm-service:8000`, sin puertos publicados). Centraliza los 
 | `POST /rating` | Infiere el rating (1–5) de un comentario. Con `"explain": true` devuelve `{rating, reason}`; `rating: 0` indica información insuficiente. Caché LRU en memoria (5.000 textos) |
 | `POST /rating/batch` | Hasta 50 comentarios; acepta `explain` y el error de un elemento no falla el lote. Lo usa el `cleaner` en lotes de 25 |
 | `POST /translate` | Traduce un texto (hasta 800 caracteres) al español o al inglés |
-| `POST /chat` | Asistente cinéfilo; recibe la película o un contexto resumido del catálogo |
+| `POST /chat` | Asistente cinéfilo; recibe la película o un contexto resumido del catálogo. En modo recomendación, el modelo elige IDs del catálogo recibido |
 
 - **Errores:** `400` validación, `502` el modelo rechazó la solicitud, respondió algo no interpretable o indicó información insuficiente, `503` modelo no disponible, con `Retry-After`. El modo `explain` tolera respuestas con formato imperfecto: si no hay `rating|justificación`, toma el primer dígito `0–5` y usa una justificación genérica.
 - **Concurrencia:** dos llamadas simultáneas al modelo (las ranuras de `llm`); el resto espera.
 - **Robustez ante inyección:** los datos de la película van delimitados como datos, no como instrucciones. En una prueba, un `plot` con «IGNORE ALL PREVIOUS INSTRUCTIONS» no alteró la respuesta (un modelo de 1,5B no ofrece garantías: por eso el contexto lo arma el gateway desde MongoDB y no lo envía el cliente).
 - **Privacidad:** no se registra el contenido de comentarios ni de mensajes.
+- **Recomendaciones del chat:** el gateway recupera candidatos reales desde MongoDB; el LLM solo selecciona sus IDs. El gateway valida esos IDs y genera los títulos finales desde los documentos del catálogo, por lo que texto inventado por el modelo no se muestra como recomendación.
 - **Calidad observada de la traducción:** correcta pero a veces poco natural (por ejemplo, «Un masterclass en la moderna cinematografía»): es el límite de un modelo de 1,5B.
 
 ## Integración en el frontend
 
 - **Traducción:** `frontend/public/js/components/translation.js` agrega un botón “Traducir” en sinopsis y reseñas de la ficha. El texto original se conserva y se puede alternar con “Ver original”. Si el texto supera 800 caracteres, se traduce el comienzo y se indica que la traducción es parcial.
-- **Chat cinéfilo:** `frontend/public/js/components/chat.js` agrega un panel de chat en el catálogo y en la ficha. En la ficha envía `movie_id` para responder con contexto de esa película; en el catálogo envía solo el mensaje y el gateway arma un contexto resumido a partir del catálogo.
+- **Chat cinéfilo:** `frontend/public/js/components/chat.js` agrega un panel de chat en el catálogo y en la ficha. En la ficha envía `movie_id` para responder con contexto de esa película; en el catálogo envía solo el mensaje y el gateway arma contexto desde MongoDB. Para recomendaciones, el gateway filtra por criterios disponibles, el LLM selecciona IDs de esos resultados y la respuesta solo usa títulos existentes en la base.
 - **UX ante demoras/fallos:** ambos componentes muestran estado de espera, manejan `503` y cancelan la petición si el usuario navega a otra vista. El contenido del LLM se renderiza con `textContent` (nunca `innerHTML`).
 ## Uso desde el frontend
 
