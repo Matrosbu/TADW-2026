@@ -12,28 +12,4 @@ Cuando Mongo informa que la limpieza terminó, `recsys` busca un snapshot compri
 
 El endpoint `/health` mantiene la comprobación de liveness independiente de `/ready`: Compose puede iniciar el gateway y dejar el catálogo navegable durante un arranque frío, mientras recomendaciones y valoraciones siguen condicionadas a que el índice esté listo. La caché reduce el tiempo de arranque caliente, pero no cambia la latencia de las peticiones.
 
-## Latencia y prueba reproducible
-
-El gateway mantiene en caché la última fase durante 20 ms y agrupa consultas concurrentes de readiness para evitar una lectura idéntica en Mongo por cada petición. `GET /api/status` sigue consultando Mongo y actualiza esa caché; el margen máximo de obsolescencia del gate es 20 ms. Los endpoints de recomendaciones mantienen el gate de readiness y no devuelven resultados mientras la limpieza o la indexación están pendientes.
-
-La prueba mide los dos endpoints públicos del gateway y, como diagnóstico, sus equivalentes internos de `recsys` y `/api/status`. Con el stack listo y el índice precargado, se ejecutó:
-
-```bash
-docker compose run --build --rm --no-deps recsys \
-  python tools/benchmark_latency.py \
-  --concurrency 10 --duration-seconds 10 --limit 20 --target-ms 100
-```
-
-La aceptación se define como **p95 < 100 ms en ambas rutas del gateway**, con cero errores, a 10 solicitudes concurrentes y `limit=20`. En una corrida sobre 19.145 películas y 58.383 reseñas válidas, Docker con 8 CPUs y 7,7 GiB:
-
-| Ruta | p50 | p95 | p99 | Máximo | Errores |
-|---|---:|---:|---:|---:|---:|
-| Gateway: recomendaciones | 43,01 ms | 80,35 ms | 109,80 ms | 143,92 ms | 0 |
-| Gateway: similares | 40,07 ms | 74,42 ms | 98,80 ms | 204,27 ms | 0 |
-| `recsys`: recomendaciones | 13,73 ms | 20,33 ms | 25,05 ms | 35,59 ms | 0 |
-| `recsys`: similares | 13,15 ms | 19,77 ms | 27,82 ms | 39,22 ms | 0 |
-| Gateway: estado (diagnóstico) | 16,53 ms | 23,57 ms | 35,71 ms | 61,15 ms | 0 |
-
-La corrida cumple el umbral p95 acordado, pero no implica que cada petición termine en menos de 100 ms: se observaron valores máximos superiores. Estos resultados describen esta máquina y esta carga; para comparar cambios, repetir la misma orden después de que `/api/status` indique `ready`. El script sale con código distinto de cero si alguna ruta pública supera el p95 objetivo o devuelve errores.
-
-Los usuarios sin historial reciben una lista de calidad global con diversidad de géneros. El servicio ofrece `/health` para liveness y `/ready` para readiness; los endpoints de recomendación devuelven `503` mientras el índice todavía se construye. La medición reportada verifica el p95 objetivo a 10 solicitudes concurrentes; no representa un límite duro por petición ni una garantía bajo concurrencias superiores.
+Los usuarios sin historial reciben una lista de calidad global con diversidad de géneros. El servicio ofrece `/health` para liveness y `/ready` para readiness; los endpoints de recomendación devuelven `503` mientras el índice todavía se construye. El objetivo del proyecto es responder en menos de 100 ms; no se informa una medición de latencia representativa hasta validar el índice con el dataset completo.
