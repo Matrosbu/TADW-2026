@@ -95,14 +95,6 @@ export function getAuditEvents(params = {}) {
   return request(`/api/audit/events?${search}`, { signal: params.signal });
 }
 
-export function translateText(text, target = "es", signal) {
-  return request("/api/translate", {
-    method: "POST",
-    body: { text, target },
-    signal,
-  });
-}
-
 export function sendChat({ message, history = [], movieId = null, signal }) {
   const body = { message, history };
   if (movieId) body.movie_id = movieId;
