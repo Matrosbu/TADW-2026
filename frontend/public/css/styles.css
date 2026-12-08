@@ -23,6 +23,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .site-header, .site-footer { max-width: 1200px; margin: 0 auto; padding: 20px var(--space); }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); }
 .site-footer { color: var(--muted); text-align: center; }
+.site-version { display: block; font-size: .75rem; }
 .brand { color: var(--text); font-weight: 800; text-decoration: none; letter-spacing: .04em; }
 main { max-width: 1200px; min-height: calc(100vh - 150px); margin: 0 auto; padding: 24px var(--space); }
 .page-heading, .movie-title { margin: 0 0 20px; }

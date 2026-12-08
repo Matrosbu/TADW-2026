@@ -12,6 +12,12 @@ docker compose up --build
 
 Abrir <http://localhost:8080>. Es el único puerto publicado.
 
+## Versión de la interfaz
+
+El footer muestra `v1.0.0`, primera versión estable asignada al producto según las funciones presentes en el historial. Al preparar una actualización coordinada, actualizar el número en `frontend/public/index.html` y reconstruir la pila con `docker compose up -d --build`.
+
+Se sigue SemVer: cambios correctivos incrementan el último número (`1.0.1`), funciones compatibles incrementan el número del medio (`1.1.0`) y cambios incompatibles incrementan el primero (`2.0.0`). El número se sirve desde la imagen `frontend`: por sí solo confirma qué versión de la interfaz está cargada, no inspecciona ni verifica individualmente los demás contenedores.
+
 > **Primera construcción:** el servicio `llm` descarga el modelo (1,1 GB) y su imagen base al hacer `build`: tarda entre 3 y 9 minutos según la conexión. Las construcciones siguientes usan la caché de capas. Hace falta acceso a `huggingface.co` y `ghcr.io` solo durante el `build`; en ejecución ningún servicio necesita internet.
 
 - **Primer arranque (frío):** MongoDB importa el dataset de `dataset/` (1 a 2 minutos). El modelo de lenguaje tarda entre 30 y 100 segundos en cargarse, y hasta unos 3 minutos si la máquina está muy cargada. La limpieza determinística tarda ~23 s; la imputación con el modelo real insumió ~77 min en la máquina de desarrollo (842 comentarios, inferencia en CPU). Mientras el sistema procesa los datos, la interfaz permite explorar el catálogo y avisa que la curación está en curso (ver [Arranque en frío vs. caliente](./architecture.md#arranque-en-frío-vs-caliente)).
