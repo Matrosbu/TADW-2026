@@ -31,6 +31,10 @@ export function getGenres(signal) {
   return request("/api/genres", { signal });
 }
 
+export function getUsers(signal) {
+  return request("/api/users", { signal });
+}
+
 export function getMovies(params) {
   const search = new URLSearchParams();
   if (params.genre) search.set("genre", params.genre);

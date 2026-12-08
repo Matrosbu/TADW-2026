@@ -1,36 +1,29 @@
 import { el } from "../dom.js";
-import { getUser, setUser } from "../user.js";
+import { createUserAvatar, getUser, getUserName } from "../user.js";
 
 export function createUserSelector() {
   const wrapper = el("div", "user-selector");
-  const label = el("label", "", "Usuario");
-  const input = el("input", "user-input");
-  input.id = "active-user";
-  input.type = "text";
-  input.setAttribute("list", "user-options");
-  input.value = getUser();
-  label.htmlFor = input.id;
+  const link = el("a", "active-profile");
+  link.href = "/users";
+  link.dataset.link = "";
+  link.append(createUserAvatar(getUser(), "active-profile-avatar"));
 
-  const datalist = el("datalist");
-  datalist.id = "user-options";
-  for (let number = 1; number <= 2000; number += 1) {
-    const option = el("option");
-    option.value = `usr_${String(number).padStart(4, "0")}`;
-    datalist.append(option);
-  }
+  const identity = el("span", "active-profile-identity");
+  const name = el("strong", "active-profile-name", getUserName());
+  const action = el("span", "active-profile-action", "Cambiar usuario");
+  identity.append(name, action);
+  link.append(identity);
+  link.setAttribute("aria-label", `Cambiar usuario. Perfil actual: ${getUserName()}`);
+  wrapper.append(link);
 
-  const message = el("p", "user-message");
-  message.setAttribute("aria-live", "polite");
-
-  input.addEventListener("change", () => {
-    if (!setUser(input.value)) {
-      message.textContent = "Usuario inválido";
-      input.value = getUser();
-      return;
-    }
-    message.textContent = "";
+  document.addEventListener("userchange", (event) => {
+    const user = event.detail?.user || getUser();
+    const userName = event.detail?.name || getUserName();
+    link.replaceChildren(createUserAvatar(user, "active-profile-avatar"));
+    name.textContent = userName;
+    link.append(identity);
+    link.setAttribute("aria-label", `Cambiar usuario. Perfil actual: ${userName}`);
   });
 
-  wrapper.append(label, input, datalist, message);
   return wrapper;
 }

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from storage import serialize
 
 router = APIRouter(prefix="/api")
+USER_ID_PATTERN = r"^usr_(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|1[0-9]{3}|2000)$"
 
 
 def parse_movie_id(movie_id):
@@ -118,3 +119,32 @@ async def list_genres(request: Request):
     db = request.app.state.mongo.db
     genres = await db.movies.distinct("genres")
     return {"items": sorted(genres)}
+
+
+@router.get("/users")
+async def list_users(request: Request):
+    db = request.app.state.mongo.db
+    cursor = await db.reviews.aggregate(
+        [
+            {
+                "$match": {
+                    "user_id": {"$regex": USER_ID_PATTERN},
+                    "user_name": {"$type": "string", "$ne": ""},
+                }
+            },
+            {"$sort": {"user_id": 1, "user_name": 1}},
+            {
+                "$group": {
+                    "_id": "$user_id",
+                    "name": {"$first": "$user_name"},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ]
+    )
+    items = []
+    async for user in cursor:
+        name = user.get("name")
+        if isinstance(name, str) and name.strip():
+            items.append({"user_id": user["_id"], "name": name.strip()[:80]})
+    return {"items": items}

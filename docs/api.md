@@ -3,6 +3,7 @@
 ## API del gateway
 
 Los errores siempre son JSON `{ "error": "mensaje" }` con el código HTTP correcto.
+`GET /api/users` solo expone el identificador y nombre del perfil; la interfaz genera retratos ilustrados locales porque el dataset no contiene fotos.
 
 | Método y ruta | Descripción |
 |---|---|
@@ -10,6 +11,7 @@ Los errores siempre son JSON `{ "error": "mensaje" }` con el código HTTP correc
 | `GET /api/movies/{id}` | Ficha completa de una película |
 | `GET /api/movies/{id}/reviews?page=&size=` | Reseñas de la película, las más recientes primero. Nunca incluyen el correo del usuario |
 | `GET /api/genres` | Géneros disponibles |
+| `GET /api/users` | Perfiles seleccionables (`user_id` y `name`, sin correos electrónicos) |
 | `GET /api/status` | Fase del sistema (`curating`, `error`, `indexing`, `ready`) con paso, progreso, warnings y error de limpieza |
 | `POST /api/interactions` | Publica una valoración. `202` aceptada; `400` inválida; `503` sistema procesando datos o broker no disponible |
 | `GET /api/audit/summary?run_id=` | Resumen de la última ejecución (o de la ejecución indicada): stats macro y eventos por tipo |

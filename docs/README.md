@@ -16,7 +16,7 @@ El catálogo (~20.000 películas y ~61.000 reseñas derivadas de *sample_mflix*)
 | Servicio `llm` (modelo de lenguaje local, sin internet) | Implementado |
 | `llm-service` (clasificación de rating, traducción y chat) | Implementado |
 | Rutas del gateway `/api/translate` y `/api/chat` | Implementado |
-| Frontend: catálogo, ficha, selector de usuario, votos, aviso de curación | Implementado |
+| Frontend: catálogo, ficha, perfiles en `/users`, votos, aviso de curación | Implementado |
 | Agente de limpieza (`cleaner`) + LLM + auditoría | Implementado |
 | API de auditoría `/api/audit/*` | Implementado |
 | Vista `/audit` | Implementada |

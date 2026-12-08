@@ -4,22 +4,37 @@ import { renderMovie } from "./views/movie.js";
 import { renderAudit } from "./views/audit.js";
 import { el, clear } from "./dom.js";
 import { createUserSelector } from "./components/user-selector.js";
+import { createProfilePicker } from "./components/profile-picker.js";
+import { hasSavedUser } from "./user.js";
 import { startStatusPoll } from "./status.js";
 
 const app = document.querySelector("#app");
 const statusBanner = document.querySelector("#status-banner");
 const userSelector = document.querySelector("#user-selector");
+const profilePicker = createProfilePicker();
 userSelector.append(createUserSelector());
 
 const statusPoll = startStatusPoll(statusBanner);
 document.addEventListener("refreshstatus", () => statusPoll.refresh());
 
+let navigateTo;
+
 function render() {
   const route = currentRoute();
+  if (!hasSavedUser() && route.name !== "users") {
+    window.history.replaceState({}, "", "/users");
+    render();
+    return;
+  }
+
   if (route.name === "catalog") {
     renderCatalog(app);
   } else if (route.name === "movie") {
     renderMovie(app, route.id);
+  } else if (route.name === "users") {
+    document.title = "Elegir perfil · DCIC-Flix26";
+    clear(app);
+    profilePicker.render(app, () => navigateTo("/"));
   } else if (route.name === "audit") {
     renderAudit(app);
   } else {
@@ -39,4 +54,4 @@ document.addEventListener("systemready", () => {
   if (currentRoute().name === "catalog") renderCatalog(app);
 });
 
-installRouter(render);
+navigateTo = installRouter(render);
